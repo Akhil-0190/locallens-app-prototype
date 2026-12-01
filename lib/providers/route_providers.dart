@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../models/spot_card.dart';
 import '../models/walking_route.dart';
 import '../providers/spot_providers.dart';
 import '../services/route_service.dart';
@@ -29,6 +30,64 @@ class ActiveRouteNotifier extends StateNotifier<AsyncValue<WalkingRoute>> {
 
   void setActiveRoute(WalkingRoute route) {
     state = AsyncValue.data(route);
+  }
+
+  Future<void> loadRouteForSpots(
+    List<SpotCard> spots, {
+    String? neighborhood,
+    String? routeTitle,
+  }) async {
+    final validSpots = spots.where((s) => s.id.isNotEmpty).take(5).toList();
+    if (validSpots.length < 2) {
+      return loadDefaultRoute();
+    }
+    state = const AsyncValue.loading();
+    try {
+      final hood = (neighborhood != null && neighborhood.isNotEmpty && neighborhood != 'All')
+          ? neighborhood
+          : (validSpots.first.neighborhood.isNotEmpty
+              ? validSpots.first.neighborhood
+              : 'Bengaluru');
+      final title = routeTitle ?? '$hood Walking Trail';
+      final route = await _service.getPersonalizedRoute(
+        placeIds: validSpots.map((s) => s.id).toList(),
+        spots: validSpots,
+        routeTitle: title,
+        neighborhood: hood,
+      );
+      // Merge human-readable spot names into route.stopNames
+      final mergedNames = <String, String>{
+        ...route.stopNames,
+        for (final s in validSpots) s.id: s.spotName,
+      };
+      state = AsyncValue.data(
+        WalkingRoute(
+          routeId: route.routeId,
+          title: route.title.isEmpty ? title : route.title,
+          neighborhood: route.neighborhood.isEmpty ? hood : route.neighborhood,
+          theme: route.theme,
+          origin: route.origin,
+          destination: route.destination,
+          waypoints: route.waypoints,
+          waypointPlaceIds: route.waypointPlaceIds.isNotEmpty
+              ? route.waypointPlaceIds
+              : validSpots.map((s) => s.id).toList(),
+          stopNames: mergedNames,
+          optimizedWaypointOrder: route.optimizedWaypointOrder,
+          totalDistanceMeters: route.totalDistanceMeters,
+          totalDurationSeconds: route.totalDurationSeconds,
+          formattedDistance: route.formattedDistance,
+          formattedDuration: route.formattedDuration,
+          encodedPolyline: route.encodedPolyline,
+          legs: route.legs,
+          isMockData: route.isMockData,
+          createdAt: route.createdAt,
+          updatedAt: route.updatedAt,
+        ),
+      );
+    } catch (e, st) {
+      state = AsyncValue.error(e, st);
+    }
   }
 
   Future<void> loadDefaultRoute() async {

@@ -43,6 +43,7 @@ class LiveVoiceTranslatorSheet extends StatefulWidget {
 class _LiveVoiceTranslatorSheetState extends State<LiveVoiceTranslatorSheet> {
   final GeminiLiveVoiceService _liveService = GeminiLiveVoiceService();
   final FlutterTts _tts = FlutterTts();
+  Timer? _langSwitchDebounce;
   final TextEditingController _typedController = TextEditingController();
   StreamSubscription<LiveVoiceStateSnapshot>? _sub;
 
@@ -62,6 +63,7 @@ class _LiveVoiceTranslatorSheetState extends State<LiveVoiceTranslatorSheet> {
 
   @override
   void dispose() {
+    _langSwitchDebounce?.cancel();
     _sub?.cancel();
     _typedController.dispose();
     _tts.stop();
@@ -198,7 +200,17 @@ class _LiveVoiceTranslatorSheetState extends State<LiveVoiceTranslatorSheet> {
                         onSelected: (val) {
                           if (!val || _targetLanguage == lang.code) return;
                           setState(() => _targetLanguage = lang.code);
-                          _connectLive();
+                          _langSwitchDebounce?.cancel();
+                          _langSwitchDebounce = Timer(
+                            const Duration(milliseconds: 500),
+                            () {
+                              if (mounted &&
+                                  _snapshot.connectionState !=
+                                      LiveVoiceConnectionState.connecting) {
+                                _connectLive();
+                              }
+                            },
+                          );
                         },
                       ),
                     );

@@ -898,6 +898,14 @@ export class CrowdManagementService {
       }
     }
 
+    const waypointPlaceIds = processedStops
+      .map((s) => s.placeId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
+    const waypoints =
+      processedStops.length > 2
+        ? processedStops.slice(1, -1).map((s) => s.coordinate)
+        : [];
+
     return {
       routeId: baseRoute.routeId,
       title: baseRoute.title,
@@ -905,6 +913,8 @@ export class CrowdManagementService {
       theme: baseRoute.theme,
       origin: baseRoute.origin,
       destination: baseRoute.destination,
+      waypoints,
+      waypointPlaceIds,
       totalDistanceMeters: baseRoute.totalDistanceMeters,
       totalDurationSeconds: baseRoute.totalDurationSeconds,
       formattedDistance: baseRoute.formattedDistance,

@@ -136,6 +136,7 @@ class WalkingRoute {
   final NormalizedCoordinate destination;
   final List<NormalizedCoordinate> waypoints;
   final List<String> waypointPlaceIds;
+  final Map<String, String> stopNames;
   final List<int> optimizedWaypointOrder;
   final int totalDistanceMeters;
   final int totalDurationSeconds;
@@ -156,6 +157,7 @@ class WalkingRoute {
     required this.destination,
     required this.waypoints,
     required this.waypointPlaceIds,
+    this.stopNames = const {},
     required this.optimizedWaypointOrder,
     required this.totalDistanceMeters,
     required this.totalDurationSeconds,
@@ -169,10 +171,46 @@ class WalkingRoute {
   });
 
   factory WalkingRoute.fromMap(Map<String, dynamic> map) {
+    final rawStops = map['stops'] as List<dynamic>? ?? [];
     final rawWaypoints = map['waypoints'] as List<dynamic>? ?? [];
     final rawPlaceIds = map['waypointPlaceIds'] as List<dynamic>? ?? [];
     final rawOrder = map['optimizedWaypointOrder'] as List<dynamic>? ?? [];
     final rawLegs = map['legs'] as List<dynamic>? ?? [];
+
+    final parsedStopNames = <String, String>{};
+    if (map['stopNames'] is Map) {
+      for (final e in (map['stopNames'] as Map).entries) {
+        parsedStopNames[e.key.toString()] = e.value.toString();
+      }
+    }
+
+    final derivedPlaceIds = <String>[];
+    final derivedWaypoints = <NormalizedCoordinate>[];
+    for (int i = 0; i < rawStops.length; i++) {
+      final stop = Map<String, dynamic>.from(rawStops[i] as Map);
+      final pid = stop['placeId']?.toString() ?? '';
+      final sName = stop['spotName']?.toString() ?? '';
+      if (pid.isNotEmpty) {
+        derivedPlaceIds.add(pid);
+        if (sName.isNotEmpty) parsedStopNames[pid] = sName;
+      }
+      if (i > 0 && i < rawStops.length - 1 && stop['coordinate'] is Map) {
+        derivedWaypoints.add(
+          NormalizedCoordinate.fromMap(
+            Map<String, dynamic>.from(stop['coordinate'] as Map),
+          ),
+        );
+      }
+    }
+
+    final finalWaypoints = rawWaypoints.isNotEmpty
+        ? rawWaypoints
+            .map((w) => NormalizedCoordinate.fromMap(Map<String, dynamic>.from(w)))
+            .toList()
+        : derivedWaypoints;
+    final finalPlaceIds = rawPlaceIds.isNotEmpty
+        ? rawPlaceIds.map((p) => p.toString()).toList()
+        : derivedPlaceIds;
 
     return WalkingRoute(
       routeId: map['routeId']?.toString() ?? '',
@@ -185,10 +223,9 @@ class WalkingRoute {
       destination: NormalizedCoordinate.fromMap(
         Map<String, dynamic>.from(map['destination'] ?? {}),
       ),
-      waypoints: rawWaypoints
-          .map((w) => NormalizedCoordinate.fromMap(Map<String, dynamic>.from(w)))
-          .toList(),
-      waypointPlaceIds: rawPlaceIds.map((p) => p.toString()).toList(),
+      waypoints: finalWaypoints,
+      waypointPlaceIds: finalPlaceIds,
+      stopNames: parsedStopNames,
       optimizedWaypointOrder:
           rawOrder.map((o) => (o as num).toInt()).toList(),
       totalDistanceMeters:

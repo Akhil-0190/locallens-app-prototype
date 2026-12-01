@@ -14,6 +14,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import * as logger from 'firebase-functions/logger';
 import { randomUUID } from 'node:crypto';
+import { db } from '../config/firebase.js';
 import { ApiSuccessResponse } from '../types/contracts/index.js';
 import {
   getHourlyCapacity as fetchHourlyCapacity,
@@ -21,6 +22,7 @@ import {
   cancelScheduledVisit as releaseVisit,
   checkInScheduledVisit as verifyCheckIn,
   reconcileScheduledVisits as processReconciliation,
+  SCHEDULED_VISITS_COLLECTION,
 } from './capacity-service.js';
 
 function requestId(): string {
@@ -205,6 +207,40 @@ export const checkInScheduledVisit = onCall(async (request) => {
       throw new HttpsError('failed-precondition', msg);
     }
     throw new HttpsError('invalid-argument', msg);
+  }
+});
+
+/**
+ * Callable: listMyReservations
+ * Returns the authenticated caller's active CONFIRMED scheduled visits so client
+ * reservations persist cleanly across app restarts.
+ */
+export const listMyReservations = onCall(async (request) => {
+  const startMs = Date.now();
+  const isGuest = (request.data as any)?.isGuestAccess === true;
+  const callerUid = request.auth?.uid || (isGuest ? ((request.data as any)?.userId || 'guest_traveler') : undefined);
+  if (!callerUid) {
+    throw new HttpsError('unauthenticated', 'User must be authenticated to list reservations.');
+  }
+
+  try {
+    const snap = await db
+      .collection(SCHEDULED_VISITS_COLLECTION)
+      .where('travelerId', '==', callerUid)
+      .where('status', '==', 'CONFIRMED')
+      .limit(25)
+      .get();
+
+    const reservations = snap.docs.map((doc) => ({
+      visitId: doc.id,
+      ...doc.data(),
+    }));
+
+    return successEnvelope({ reservations }, startMs);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error('Failed to list reservations', { error: msg, callerUid });
+    throw new HttpsError('internal', 'Failed to retrieve active reservations.');
   }
 });
 

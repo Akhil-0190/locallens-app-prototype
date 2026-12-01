@@ -114,20 +114,30 @@ class MainActivity : FlutterActivity() {
             return File(customPath)
         }
 
-        val modelsDirectory = File(context.filesDir, "models")
+        // Check BOTH Flutter's getApplicationDocumentsDirectory() (`app_flutter/models`)
+        // AND Android's native `files/models` so downloaded bundles ALWAYS persist across restarts!
+        val candidateDirs = listOf(
+            File(File(context.dataDir, "app_flutter"), "models"),
+            File(context.filesDir, "models"),
+        )
+        val candidateNames = listOf(
+            "gemma-4-E2B-it.litertlm",
+            "gemma-4-e2b.litertlm",
+            "gemma-4-e2b.gguf",
+            "gemma-4-E2B-it-Q4_K_M.gguf",
+        )
 
-        val litertFile = File(modelsDirectory, "gemma-4-E2B-it.litertlm")
-        val litertShort = File(modelsDirectory, "gemma-4-e2b.litertlm")
-        val preferredFile = File(modelsDirectory, "gemma-4-e2b.gguf")
-        val legacyFile = File(modelsDirectory, "gemma-4-E2B-it-Q4_K_M.gguf")
-
-        return when {
-            litertFile.exists() && litertFile.length() > 0 -> litertFile
-            litertShort.exists() && litertShort.length() > 0 -> litertShort
-            preferredFile.exists() && preferredFile.length() > 0 -> preferredFile
-            legacyFile.exists() && legacyFile.length() > 0 -> legacyFile
-            else -> litertFile
+        for (dir in candidateDirs) {
+            for (name in candidateNames) {
+                val f = File(dir, name)
+                // Must be > 50 MB so partial/corrupted tiny files don't masquerade as a ready model
+                if (f.exists() && f.length() > 50L * 1024L * 1024L) {
+                    return f
+                }
+            }
         }
+
+        return File(candidateDirs.first(), candidateNames.first())
     }
 
     private fun isAICoreInstalled(): Boolean {

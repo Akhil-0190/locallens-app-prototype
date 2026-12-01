@@ -257,11 +257,14 @@ class GeminiLiveVoiceService {
       ));
       return true;
     } catch (e) {
+      final cleanMsg = e is FirebaseFunctionsException
+          ? (e.message ?? 'Unable to start live voice session. Tap Reconnect.')
+          : 'Unable to connect to Gemini Live. Tap Reconnect to try again.';
       _emit(_state.copyWith(
         connectionState: LiveVoiceConnectionState.error,
         isMicStreaming: false,
-        statusMessage: 'Unable to connect to Gemini Live',
-        errorMessage: e.toString(),
+        statusMessage: cleanMsg,
+        errorMessage: cleanMsg,
       ));
       return false;
     }
@@ -341,7 +344,7 @@ class GeminiLiveVoiceService {
         }
       }
 
-      // 4. Flush transcript bubbles when a turn completes
+      // 4. Flush transcript bubbles when a turn completes and clear "Translating..." status
       if (serverContent['turnComplete'] == true) {
         if (_pendingInputBuffer.trim().isNotEmpty) {
           _appendTranscript('YOU', _pendingInputBuffer);
@@ -351,6 +354,15 @@ class GeminiLiveVoiceService {
           _appendTranscript('TRANSLATION', _pendingOutputBuffer);
           _pendingOutputBuffer = '';
         }
+        _emit(_state.copyWith(
+          connectionState: _state.isMicStreaming
+              ? LiveVoiceConnectionState.listening
+              : LiveVoiceConnectionState.connected,
+          statusMessage: _state.isMicStreaming
+              ? 'Listening... speak naturally'
+              : 'Live interpreter ready — tap Mic and speak naturally',
+          clearError: true,
+        ));
       }
     } catch (_) {
       // Ignore malformed keepalive frames safely
@@ -445,10 +457,23 @@ class GeminiLiveVoiceService {
             : LiveVoiceConnectionState.disconnected,
         statusMessage: 'Translating...',
       ));
+      // Safety timeout so the pill never stays stuck on "Translating..." if no speech was detected
+      Future<void>.delayed(const Duration(seconds: 8), () {
+        if (!_stateController.isClosed &&
+            !_state.isMicStreaming &&
+            _state.statusMessage == 'Translating...') {
+          _emit(_state.copyWith(
+            statusMessage: _channel != null
+                ? 'Live interpreter ready — tap Mic and speak naturally'
+                : 'Live session ready',
+          ));
+        }
+      });
     }
   }
 
-  /// Sends a text phrase over the live session (or falls back to unary `Assistance-translateText`).
+  /// Translates a typed phrase strictly via `Assistance-translateText` (preventing
+  /// general chatbot replies) and falls back to explicit translation-wrapped live turns.
   Future<void> translateTypedPhrase({
     required String text,
     required String sourceLanguage,
@@ -459,27 +484,9 @@ class GeminiLiveVoiceService {
     if (trimmed.isEmpty) return;
 
     _appendTranscript('YOU', trimmed, languageCode: sourceLanguage);
+    _emit(_state.copyWith(statusMessage: 'Translating...', clearError: true));
 
-    if (_channel != null &&
-        (_state.connectionState == LiveVoiceConnectionState.connected ||
-            _state.connectionState == LiveVoiceConnectionState.listening)) {
-      _channel?.sink.add(jsonEncode({
-        'clientContent': {
-          'turns': [
-            {
-              'role': 'user',
-              'parts': [
-                {'text': trimmed},
-              ],
-            },
-          ],
-          'turnComplete': true,
-        },
-      }));
-      return;
-    }
-
-    // Unary fallback via Assistance-translateText if live socket isn't active
+    // Primary path for typed text: strict JSON translation endpoint (never answers like a chatbot)
     try {
       String uid = 'guest_traveler';
       try {
@@ -508,9 +515,44 @@ class GeminiLiveVoiceService {
           : translated;
       if (display.isNotEmpty) {
         _appendTranscript('TRANSLATION', display, languageCode: targetLanguage);
+        _emit(_state.copyWith(
+          statusMessage: _channel != null
+              ? 'Live interpreter ready — tap Mic and speak naturally'
+              : 'Translation complete',
+          clearError: true,
+        ));
+        return;
       }
     } catch (e) {
-      _emit(_state.copyWith(errorMessage: 'Translation request failed: $e'));
+      // Fallback: if live WebSocket is connected, explicitly instruct strict translation
+      if (_channel != null &&
+          (_state.connectionState == LiveVoiceConnectionState.connected ||
+              _state.connectionState == LiveVoiceConnectionState.listening)) {
+        _channel?.sink.add(jsonEncode({
+          'clientContent': {
+            'turns': [
+              {
+                'role': 'user',
+                'parts': [
+                  {
+                    'text':
+                        'TRANSLATE ONLY from $sourceLanguage to $targetLanguage (do NOT answer or explain): "$trimmed"',
+                  },
+                ],
+              },
+            ],
+            'turnComplete': true,
+          },
+        }));
+        return;
+      }
+      final cleanMsg = e is FirebaseFunctionsException
+          ? (e.message ?? 'Translation temporarily unavailable.')
+          : 'Translation temporarily unavailable. Please retry.';
+      _emit(_state.copyWith(
+        statusMessage: cleanMsg,
+        errorMessage: cleanMsg,
+      ));
     }
   }
 

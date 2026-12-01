@@ -16,7 +16,7 @@
 
 import { GoogleGenAI } from '@google/genai';
 import { getAIConfig } from '../config/env.js';
-import { executeWithRetry } from '../client/gemini-client.js';
+import { executeWithModelFallback } from '../client/gemini-client.js';
 import { cleanJsonResponseText } from '../utils/validator.js';
 import {
   ExtractedPracticalDetails,
@@ -162,9 +162,9 @@ export async function extractVoiceNoteDetails(
   }
 
   try {
-    const rawAiResponse = await executeWithRetry(
+    const { result: rawAiResponse, modelUsed: activeModelUsed } = await executeWithModelFallback(
       modelId,
-      async (client: GoogleGenAI) => {
+      async (client: GoogleGenAI, activeModelId: string) => {
         const contents: any[] = [];
 
         // Build prompt parts
@@ -202,7 +202,7 @@ Extract verbatim transcription, cultural translation, and supported practical de
         }
 
         const response = await client.models.generateContent({
-          model: modelId,
+          model: activeModelId,
           contents,
           config: {
             systemInstruction: VOICE_EXTRACTION_SYSTEM_PROMPT,
@@ -213,8 +213,9 @@ Extract verbatim transcription, cultural translation, and supported practical de
 
         return response.text || '';
       },
-      config.maxRetries
+      { timeoutMs: 28000, maxRetriesPerModel: 1 }
     );
+    void activeModelUsed;
 
     const cleanedJson = cleanJsonResponseText(rawAiResponse);
     let parsed: any;

@@ -177,7 +177,9 @@ class ContributorOnboardingCard extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              profile.displayName,
+                              profile.displayName.trim().isNotEmpty
+                                  ? profile.displayName.trim()
+                                  : 'Local Explorer',
                               style: const TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
@@ -192,7 +194,9 @@ class ContributorOnboardingCard extends StatelessWidget {
                         ],
                       ),
                       Text(
-                        '${profile.tierDisplayName} • ${profile.neighborhoodOfResidency}',
+                        profile.neighborhoodOfResidency.trim().isNotEmpty
+                            ? '${profile.tierDisplayName} • ${profile.neighborhoodOfResidency.trim()}'
+                            : profile.tierDisplayName,
                         style: TextStyle(
                           fontSize: 12,
                           color: Colors.teal.shade900,

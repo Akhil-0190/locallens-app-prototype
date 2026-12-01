@@ -139,8 +139,21 @@ class MonetizationNotifier extends StateNotifier<MonetizationUiState> {
 
   MonetizationNotifier(this._service, this._ref) : super(const MonetizationUiState());
 
-  void clearMessages() {
-    state = state.copyWith(clearError: true, clearSuccess: true);
+  void clearMessages({bool clearPending = false}) {
+    state = state.copyWith(
+      clearError: true,
+      clearSuccess: true,
+      clearPendingIntent: clearPending,
+    );
+  }
+
+  void resetPendingPayment() {
+    state = state.copyWith(
+      isLoading: false,
+      clearError: true,
+      clearSuccess: true,
+      clearPendingIntent: true,
+    );
   }
 
   /// Initiates a micro-tip. Sets pending state with generated PaymentIntent.

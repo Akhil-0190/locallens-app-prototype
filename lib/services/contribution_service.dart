@@ -113,14 +113,16 @@ class ContributionService {
       userId: user.uid,
       displayName: (user.displayName?.trim().isNotEmpty ?? false)
           ? user.displayName!.trim()
-          : (user.email ?? 'Local Contributor (${user.uid.substring(0, user.uid.length >= 6 ? 6 : user.uid.length)})'),
+          : ((user.email?.trim().isNotEmpty ?? false)
+              ? user.email!.trim()
+              : 'Local Explorer'),
       contributorTier: 'LOCAL_CONTRIBUTOR',
       reputationPoints: 0,
       spotsSubmittedCount: 0,
       spotsApprovedCount: 0,
       accuracyRate: 0.0,
       isVerifiedResident: false,
-      neighborhoodOfResidency: '',
+      neighborhoodOfResidency: 'Bengaluru',
       earnedBadges: const [],
       totalTipsReceivedInr: 0,
     );

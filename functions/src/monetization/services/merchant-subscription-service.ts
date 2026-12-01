@@ -106,7 +106,7 @@ export class MerchantSubscriptionService {
       const priceInr = input.subscriptionPlan === 'FEATURED_HERITAGE' ? 2499 : 999;
       paymentIntent = await this.paymentAdapter.createPaymentIntent({
         transactionId: subscriptionId,
-        payerUserId: input.merchantPlaceId,
+        payerUserId: input.ownerUserId,
         amountInr: priceInr,
         currency: 'INR',
         description: `Partner Subscription: ${input.subscriptionPlan} for ${input.businessName}`,

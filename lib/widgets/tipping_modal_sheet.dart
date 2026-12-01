@@ -42,6 +42,14 @@ class _TippingModalSheetState extends ConsumerState<TippingModalSheet> {
       _razorpay!.on(Razorpay.EVENT_PAYMENT_ERROR, _onRazorpayError);
       _razorpay!.on(Razorpay.EVENT_EXTERNAL_WALLET, _onExternalWallet);
     } catch (_) {}
+    // Clear any stale pending tip from a previous spot or cancelled checkout
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final current = ref.read(monetizationNotifierProvider);
+      if (current.pendingTip != null && current.pendingTip!.spotId != widget.spotId) {
+        ref.read(monetizationNotifierProvider.notifier).resetPendingPayment();
+      }
+    });
   }
 
   void _onRazorpaySuccess(PaymentSuccessResponse response) {
@@ -57,12 +65,13 @@ class _TippingModalSheetState extends ConsumerState<TippingModalSheet> {
 
   void _onRazorpayError(PaymentFailureResponse response) {
     if (!mounted) return;
+    ref.read(monetizationNotifierProvider.notifier).resetPendingPayment();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Razorpay payment cancelled or failed: ${response.message ?? 'Error code ${response.code}'}',
+          'Payment cancelled. You can choose a different amount or try again.',
         ),
-        backgroundColor: Colors.red.shade700,
+        backgroundColor: Colors.orange.shade800,
       ),
     );
   }
@@ -94,6 +103,16 @@ class _TippingModalSheetState extends ConsumerState<TippingModalSheet> {
       'order_id': orderId,
       'name': 'LocalLens',
       'description': 'Micro-tip for ${widget.recipientName} (${widget.spotName})',
+      'prefill': {
+        'contact': '9999999999',
+        'email': 'traveler@locallens.app',
+      },
+      'method': {
+        'upi': true,
+        'card': true,
+        'netbanking': true,
+        'wallet': true,
+      },
       'theme': {'color': '#0F766E'},
     };
     _razorpay!.open(options);
@@ -143,7 +162,7 @@ class _TippingModalSheetState extends ConsumerState<TippingModalSheet> {
                 IconButton(
                   icon: const Icon(Icons.close),
                   onPressed: () {
-                    notifier.clearMessages();
+                    notifier.resetPendingPayment();
                     Navigator.of(context).pop();
                   },
                 ),
@@ -248,8 +267,10 @@ class _TippingModalSheetState extends ConsumerState<TippingModalSheet> {
                 ),
               ),
             ]
-            // Step 2: Payment Intent Created -> Simulate Settlement
-            else if (uiState.pendingPaymentIntent != null && uiState.pendingTip != null) ...[
+            // Step 2: Payment Intent Created for THIS spot
+            else if (uiState.pendingPaymentIntent != null &&
+                uiState.pendingTip != null &&
+                uiState.pendingTip!.spotId == widget.spotId) ...[
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(

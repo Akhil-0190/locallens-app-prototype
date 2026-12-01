@@ -108,6 +108,7 @@ export interface GenerateWalkingRouteRequest {
   stops: RouteStopInput[];
   optimizeStopOrder?: boolean;
   walkingPace?: WalkingPace;
+  languageCode?: string;
   allowMockFallback?: boolean;
 }
 

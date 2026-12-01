@@ -484,6 +484,88 @@ export async function runDownstreamSpotSynthesisPipeline(contributionId: string)
     ? Number(Math.min(1, Math.max(0, matchedPlace.rating / 5)).toFixed(2))
     : Number((assessment.overallAuthenticityScore / 100).toFixed(2));
 
+  // Extract the actual neighborhood from the grounded Google Maps address when available
+  // instead of defaulting blindly to Malleshwaram.
+  let resolvedNeighborhood = neighborhood;
+  const groundedAddr = matchedPlace && !matchedPlace.isMockData ? matchedPlace.formattedAddress || '' : '';
+  if (groundedAddr) {
+    const knownBengaluruAreas = [
+      'Madiwala',
+      'BTM Layout',
+      'Koramangala',
+      'Indiranagar',
+      'Malleshwaram',
+      'Basavanagudi',
+      'Jayanagar',
+      'HSR Layout',
+      'Whitefield',
+      'JP Nagar',
+      'Frazer Town',
+      'Shivajinagar',
+      'Ulsoor',
+      'MG Road',
+      'Church Street',
+      'Yeshwanthpur',
+      'Rajajinagar',
+      'Sadashivanagar',
+      'Vasanth Nagar',
+      'Hebbal',
+      'Yelahanka',
+      'Banashankari',
+      'Marathahalli',
+      'Bellandur',
+      'Electronic City',
+      'Kalyan Nagar',
+      'Kammanahalli',
+      'RT Nagar',
+      'Vijayanagar',
+      'Tavarekere',
+    ];
+    const matchedArea = knownBengaluruAreas.find((area) =>
+      groundedAddr.toLowerCase().includes(area.toLowerCase())
+    );
+    if (matchedArea) {
+      resolvedNeighborhood = matchedArea;
+    }
+  }
+
+  // Filter out raw internal provenance/system tags from user-facing vibeTags
+  const internalTags = new Set([
+    'local_gem',
+    'community_recommended',
+    'photo_verified_signage',
+    'culinary_specialty',
+    'resident_voice_attested',
+    'provenance:maps_grounded',
+    'provenance:hybrid_verified',
+    'google_maps_grounded',
+    'community_voice_verified',
+  ]);
+  const cleanVibeTags = mergedVibeTags.filter(
+    (t) => !internalTags.has(t.toLowerCase()) && !t.toLowerCase().startsWith('provenance:')
+  );
+  if (cleanVibeTags.length === 0) {
+    cleanVibeTags.push('Local Gem', 'Neighborhood Favorite');
+  }
+
+  // Prefer actual extracted local voice phrase or native greeting over generic English boilerplate
+  const firstDialectPhrase = dialectPhrases[0];
+  const extractedGreeting =
+    firstDialectPhrase && (firstDialectPhrase.script || firstDialectPhrase.transliteration || '').trim().length > 0
+      ? (firstDialectPhrase.script || firstDialectPhrase.transliteration).trim()
+      : '';
+  const resolvedGreetingCard =
+    extractedGreeting.length > 0
+      ? extractedGreeting
+      : authenticityEnrichment.greetingCard &&
+          !authenticityEnrichment.greetingCard.startsWith('Welcome to ')
+        ? authenticityEnrichment.greetingCard
+        : `Namaskara — ask locals for their signature favorite at ${
+            matchedPlace && !matchedPlace.isMockData && matchedPlace.name
+              ? matchedPlace.name
+              : synthesisResult.spotCard.spotName
+          }!`;
+
   const finalPlaceDoc: CanonicalPlaceDocument = CanonicalPlaceDocumentSchema.parse({
     ...synthesisResult.spotCard,
     id: canonicalPlaceId,
@@ -493,7 +575,7 @@ export async function runDownstreamSpotSynthesisPipeline(contributionId: string)
       matchedPlace && !matchedPlace.isMockData && matchedPlace.name
         ? matchedPlace.name
         : synthesisResult.spotCard.spotName,
-    neighborhood,
+    neighborhood: resolvedNeighborhood,
     formattedAddress:
       matchedPlace && !matchedPlace.isMockData && matchedPlace.formattedAddress
         ? matchedPlace.formattedAddress
@@ -522,13 +604,11 @@ export async function runDownstreamSpotSynthesisPipeline(contributionId: string)
     },
     authenticity: {
       ...authenticityEnrichment,
-      vibeTags: mergedVibeTags,
+      vibeTags: cleanVibeTags,
       practicalTips:
         synthesisResult.spotCard.authenticity.practicalTips ||
         authenticityEnrichment.practicalTips,
-      greetingCard:
-        synthesisResult.spotCard.authenticity.greetingCard ||
-        authenticityEnrichment.greetingCard,
+      greetingCard: resolvedGreetingCard,
     },
     isVerified: !assessment.isTouristTrap,
     isMockData: false,

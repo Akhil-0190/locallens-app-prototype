@@ -239,9 +239,18 @@ class ContributorProfileScreen extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            attr.reputationTier,
-                            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                          Flexible(
+                            child: Text(
+                              attr.reputationTier
+                                  .toString()
+                                  .replaceAll('_', ' ')
+                                  .split(' ')
+                                  .where((String w) => w.isNotEmpty)
+                                  .map((String w) => '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}')
+                                  .join(' '),
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                            ),
                           ),
                         ],
                       ),

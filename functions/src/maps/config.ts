@@ -76,7 +76,8 @@ export function getMapsConfig(): MapsPlatformConfig {
         'places.priceLevel',
         'places.goodForGroups',
         'places.editorialSummary',
-        'places.reviews'
+        'places.reviews',
+        'places.photos'
       ].join(','),
       placeDetails: [
         'id',
@@ -94,6 +95,7 @@ export function getMapsConfig(): MapsPlatformConfig {
         'goodForGroups',
         'editorialSummary',
         'reviews',
+        'photos',
         'googleMapsUri'
       ].join(','),
       routesCompute: [

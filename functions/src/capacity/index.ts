@@ -4,6 +4,7 @@ export {
   bookScheduledVisit,
   cancelScheduledVisit,
   checkInScheduledVisit,
+  listMyReservations,
   reconcileExpiredVisits,
 } from './capacity-controller.js';
 

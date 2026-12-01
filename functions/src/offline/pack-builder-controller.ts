@@ -272,12 +272,17 @@ export async function buildNeighborhoodOfflinePack(params: {
   const sha256Checksum = createHash('sha256').update(bundleBuffer).digest('hex');
   const downloadSizeBytes = bundleBuffer.byteLength;
 
-  // 5. Upload versioned JSON pack to Firebase Storage & generate signed/public download URL
+  // 5. Upload versioned JSON pack to Firebase Storage with a permanent Firebase download token
   let downloadUrl = '';
   try {
     const bucket = storage.bucket();
     const storagePath = `offline_packs/${packId}/v${nextVersion}.json`;
     const file = bucket.file(storagePath);
+    const downloadToken = createHash('sha256')
+      .update(`${packId}:${nextVersion}:${sha256Checksum}`)
+      .digest('hex')
+      .slice(0, 32);
+
     await file.save(bundleBuffer, {
       contentType: 'application/json',
       metadata: {
@@ -286,19 +291,14 @@ export async function buildNeighborhoodOfflinePack(params: {
           sha256: sha256Checksum,
           neighborhood,
           version: String(nextVersion),
+          firebaseStorageDownloadTokens: downloadToken,
         },
       },
     });
 
-    try {
-      const [signedUrl] = await file.getSignedUrl({
-        action: 'read',
-        expires: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
-      });
-      downloadUrl = signedUrl;
-    } catch {
-      downloadUrl = `https://storage.googleapis.com/${bucket.name}/${storagePath}`;
-    }
+    downloadUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(
+      storagePath
+    )}?alt=media&token=${downloadToken}`;
   } catch {
     // Fallback if Storage emulator/bucket unavailable: return inline bundle
   }

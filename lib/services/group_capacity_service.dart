@@ -404,4 +404,30 @@ class GroupCapacityService {
     final data = Map<String, dynamic>.from(res.data['data'] as Map? ?? {});
     return BookedVisitModel.fromMap(data);
   }
+
+  /// Hydrates active CONFIRMED reservations for the current user from Firestore
+  /// via `Capacity-listMyReservations` so bookings persist across app restarts.
+  Future<Map<String, BookedVisitModel>> listMyReservations() async {
+    try {
+      final callable = _functions.httpsCallable('Capacity-listMyReservations');
+      final res = await callable.call<Map<String, dynamic>>({
+        'isGuestAccess': true,
+        'userId': _currentUid ?? 'guest_traveler',
+      });
+      final data = Map<String, dynamic>.from(res.data['data'] as Map? ?? {});
+      final rawList = data['reservations'] as List<dynamic>? ?? const [];
+      final result = <String, BookedVisitModel>{};
+      for (final item in rawList) {
+        if (item is Map) {
+          final visit = BookedVisitModel.fromMap(Map<String, dynamic>.from(item));
+          if (visit.placeId.isNotEmpty) {
+            result[visit.placeId] = visit;
+          }
+        }
+      }
+      return result;
+    } catch (_) {
+      return const {};
+    }
+  }
 }

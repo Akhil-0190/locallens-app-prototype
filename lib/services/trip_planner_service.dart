@@ -97,7 +97,10 @@ class TripPlannerService {
     }
 
     try {
-      final callable = functions.httpsCallable('Assistance-generateTripPlan');
+      final callable = functions.httpsCallable(
+        'Assistance-generateTripPlan',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 120)),
+      );
       final response = await callable.call<Map<String, dynamic>>({
         'destination': destination,
         'groupSize': groupSize,

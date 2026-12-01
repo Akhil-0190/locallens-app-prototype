@@ -236,15 +236,18 @@ class _PartnerSubscriptionScreenState
                   children: [
                     Icon(Icons.check_circle, color: Colors.green.shade700, size: 36),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Partner Inquiry Draft Saved!',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.green),
+                    Text(
+                      _dispatchResult != null && _dispatchResult!.startsWith('Registered')
+                          ? 'Partner Registration Confirmed!'
+                          : 'Partner Inquiry Saved!',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.green),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      'Your inquiry has been stored locally. Once Developer A enables merchant self-service onboarding, our team will review your property perks.',
+                    Text(
+                      _dispatchResult ??
+                          'Your hospitality partner registration has been saved and queued for onboarding review.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.black87),
+                      style: const TextStyle(fontSize: 12, color: Colors.black87),
                     ),
                   ],
                 ),

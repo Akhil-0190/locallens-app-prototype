@@ -113,6 +113,11 @@ service firebase.storage {
       allow write: if false;
     }
 
+    match /offline_packs/{packId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // -----------------------------------------------------------------------
     // Default deny-all — catches any path not explicitly matched above.
     // -----------------------------------------------------------------------

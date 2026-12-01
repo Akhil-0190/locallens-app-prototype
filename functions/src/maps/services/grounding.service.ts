@@ -150,7 +150,17 @@ export class GroundingService {
       }
     }
 
-    // 2. Text Search using parsed Maps place query (if resolved from URL) or spot name + neighborhood hint
+    // 2. Text Search using parsed Maps place query (if resolved from URL) or spot name + neighborhood hint.
+    // CRITICAL: When an expanded Google Maps URL already carries a full address (e.g.
+    // "Deccan Tea House, 345, 5th Cross Rd, Madiwala, Bengaluru, Karnataka 560029"),
+    // DO NOT append a default neighborhoodHint like "Malleshwaram, Bengaluru" which drags
+    // the Places search across town to the wrong venue!
+    const parsedQueryHasAddress = Boolean(
+      parsedUrl?.query &&
+        (parsedUrl.query.includes(',') ||
+          /\b\d{6}\b/.test(parsedUrl.query) ||
+          /bengaluru|bangalore|karnataka|india/i.test(parsedUrl.query))
+    );
     const primaryQuery = parsedUrl?.query || input.spotName;
     const secondaryQuery =
       parsedUrl?.query && input.spotName && parsedUrl.query.toLowerCase() !== input.spotName.toLowerCase()
@@ -159,7 +169,7 @@ export class GroundingService {
     const searchTerms = [
       primaryQuery,
       secondaryQuery && secondaryQuery !== primaryQuery ? secondaryQuery : undefined,
-      input.neighborhoodHint || 'Bengaluru',
+      parsedQueryHasAddress ? undefined : input.neighborhoodHint || 'Bengaluru',
     ]
       .filter(Boolean)
       .join(' ');

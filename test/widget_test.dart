@@ -19,7 +19,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Initial destination should be Pocket Guide (/guide)
-    expect(find.text('Street Pocket Guide'), findsOneWidget);
+    expect(find.text('Pocket Guide'), findsAtLeastNWidgets(1));
     expect(find.widgetWithIcon(NavigationDestination, Icons.explore), findsOneWidget);
     expect(find.widgetWithIcon(NavigationDestination, Icons.map), findsOneWidget);
     expect(find.widgetWithIcon(NavigationDestination, Icons.add_location_alt), findsOneWidget);
@@ -58,7 +58,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify Pocket Guide screen is active again
-    expect(find.text('Street Pocket Guide'), findsOneWidget);
+    expect(find.text('Pocket Guide'), findsAtLeastNWidgets(1));
   });
 
   testWidgets(
@@ -201,7 +201,7 @@ void main() {
     // 4. Verify Discovered Spot Cards
     expect(find.text('Central Tiffin Room (CTR / Shri Sagar)'), findsAtLeastNWidgets(1));
     expect(find.text('96% Authentic Local Spot'), findsOneWidget);
-    expect(find.text('MODERATE Crowd (4/12 visitors)'), findsAtLeastNWidgets(1));
+    expect(find.text('Moderate Crowd (4/12 visitors)'), findsAtLeastNWidgets(1));
     expect(find.text('Discovered by Priya Sharma'), findsAtLeastNWidgets(1));
 
     // 5. Test Neighborhood Filter

@@ -85,89 +85,113 @@ class _AdaptiveRouteMapState extends State<AdaptiveRouteMap> {
     } catch (_) {}
   }
 
+  final MapController _flutterMapController = MapController();
+
   @override
   Widget build(BuildContext context) {
-    if (_isOffline) {
-      return _buildOfflineMapCanvas();
-    }
-
-    // Online Mode: Google Maps SDK
-    return gmaps.GoogleMap(
-      initialCameraPosition: widget.initialCameraPosition,
-      onMapCreated: widget.onMapCreated,
-      myLocationEnabled: false,
-      myLocationButtonEnabled: widget.myLocationButtonEnabled,
-      zoomControlsEnabled: widget.zoomControlsEnabled,
-      polylines: widget.polylines,
-      markers: widget.markers,
-      tileOverlays: widget.tileOverlays ?? const <gmaps.TileOverlay>{},
-    );
+    return _buildInteractiveMapCanvas(isOffline: _isOffline);
   }
 
-  /// Builds a Flutter-native offline map canvas using flutter_map
-  Widget _buildOfflineMapCanvas() {
+  /// Builds an interactive street map canvas using flutter_map with Google Routes
+  /// polyline + numbered stop pins:
+  /// - Online: crisp live street tiles (CARTO Voyager) — never blank beige on restricted keys
+  /// - Offline: 100% disk-backed local tile cache (ZERO network calls offline)
+  Widget _buildInteractiveMapCanvas({required bool isOffline}) {
     final decodedPoints = PolylineDecoder.decode(widget.route.encodedPolyline);
     final osmPoints = decodedPoints
         .map((p) => ll.LatLng(p.latitude, p.longitude))
         .toList();
 
-    final centerLat = widget.route.origin.latitude;
-    final centerLng = widget.route.origin.longitude;
+    final allPinPoints = <ll.LatLng>[
+      ll.LatLng(widget.route.origin.latitude, widget.route.origin.longitude),
+      ...widget.route.waypoints.map((w) => ll.LatLng(w.latitude, w.longitude)),
+      ll.LatLng(widget.route.destination.latitude, widget.route.destination.longitude),
+    ];
+
+    final validPoints = allPinPoints
+        .where((p) => p.latitude.abs() > 0.01 && p.longitude.abs() > 0.01)
+        .toList();
+    final centerLat = validPoints.isNotEmpty
+        ? validPoints.map((p) => p.latitude).reduce((a, b) => a + b) / validPoints.length
+        : 12.9982;
+    final centerLng = validPoints.isNotEmpty
+        ? validPoints.map((p) => p.longitude).reduce((a, b) => a + b) / validPoints.length
+        : 77.5695;
+
+    final polylinePoints = osmPoints.length >= 2 ? osmPoints : validPoints;
 
     return Stack(
       children: [
         if (widget.enableTileNetworkLoading)
           FlutterMap(
+            mapController: _flutterMapController,
             options: MapOptions(
               initialCenter: ll.LatLng(centerLat, centerLng),
-              initialZoom: 15.5,
-              minZoom: 13.0,
+              initialZoom: 15.0,
+              minZoom: 11.0,
               maxZoom: 18.0,
             ),
             children: [
-              // Strictly disk-backed offline OSM tile layer (ZERO network requests offline)
-              if (_resolvedTilesDir != null)
+              if (isOffline && _resolvedTilesDir != null)
                 TileLayer(
                   tileProvider: LocalDiskFlutterMapTileProvider(
                     tilesBasePath: _resolvedTilesDir!,
                   ),
+                )
+              else if (!isOffline)
+                TileLayer(
+                  urlTemplate:
+                      'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.innovotribe.locallens',
+                  maxNativeZoom: 18,
                 ),
-              // Decoded Offline Polyline Layer
-              PolylineLayer(
-                polylines: [
-                  Polyline(
-                    points: osmPoints,
-                    color: Colors.teal.shade800,
-                    strokeWidth: 5.0,
-                  ),
-                ],
-              ),
-              // Waypoint Markers Layer
+              // Decoded Google Routes Polyline Layer
+              if (polylinePoints.length >= 2)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: polylinePoints,
+                      color: const Color(0xFF0F766E),
+                      strokeWidth: 5.0,
+                    ),
+                  ],
+                ),
+              // Numbered Stop Markers Layer
               MarkerLayer(
                 markers: [
-                  // Origin
-                  Marker(
-                    point: ll.LatLng(widget.route.origin.latitude, widget.route.origin.longitude),
-                    width: 36,
-                    height: 36,
-                    child: const Icon(Icons.location_on, color: Colors.green, size: 36),
-                  ),
-                  // Waypoints
-                  ...widget.route.waypoints.map(
-                    (wp) => Marker(
-                      point: ll.LatLng(wp.latitude, wp.longitude),
-                      width: 32,
-                      height: 32,
-                      child: const Icon(Icons.place, color: Colors.teal, size: 32),
+                  for (int i = 0; i < validPoints.length; i++)
+                    Marker(
+                      point: validPoints[i],
+                      width: 34,
+                      height: 34,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: i == 0
+                              ? Colors.green.shade700
+                              : (i == validPoints.length - 1
+                                  ? Colors.red.shade700
+                                  : const Color(0xFF0F766E)),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2.5),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black26,
+                              blurRadius: 4,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          '${i + 1}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                  // Destination
-                  Marker(
-                    point: ll.LatLng(widget.route.destination.latitude, widget.route.destination.longitude),
-                    width: 36,
-                    height: 36,
-                    child: const Icon(Icons.flag, color: Colors.red, size: 36),
-                  ),
                 ],
               ),
             ],
@@ -182,7 +206,7 @@ class _AdaptiveRouteMapState extends State<AdaptiveRouteMap> {
                   Icon(Icons.map_outlined, size: 48, color: Colors.teal.shade700),
                   const SizedBox(height: 8),
                   Text(
-                    'Offline Route Canvas Active',
+                    isOffline ? 'Offline Route Canvas Active' : 'Interactive Street Map Ready',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: Colors.teal.shade900,
@@ -191,41 +215,85 @@ class _AdaptiveRouteMapState extends State<AdaptiveRouteMap> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${osmPoints.length} route coordinates cached from package',
+                    '${polylinePoints.length} route coordinates loaded',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                   ),
                 ],
               ),
             ),
           ),
-        // Offline Indicator Badge
-        Positioned(
-          top: 12,
-          right: 12,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.black87,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.teal.shade300, width: 1.5),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
+        // Zoom controls
+        if (widget.zoomControlsEnabled && widget.enableTileNetworkLoading)
+          Positioned(
+            right: 12,
+            bottom: 16,
+            child: Column(
               children: [
-                Icon(Icons.offline_pin, color: Colors.tealAccent, size: 16),
-                SizedBox(width: 6),
-                Text(
-                  'Offline Map Active (OSM Canvas)',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
+                Material(
+                  color: Colors.white,
+                  elevation: 2,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                  child: InkWell(
+                    onTap: () {
+                      final cam = _flutterMapController.camera;
+                      _flutterMapController.move(cam.center, (cam.zoom + 1).clamp(11.0, 18.0));
+                    },
+                    child: const SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(Icons.add, size: 20, color: Colors.black87),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                Material(
+                  color: Colors.white,
+                  elevation: 2,
+                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
+                  child: InkWell(
+                    onTap: () {
+                      final cam = _flutterMapController.camera;
+                      _flutterMapController.move(cam.center, (cam.zoom - 1).clamp(11.0, 18.0));
+                    },
+                    child: const SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(Icons.remove, size: 20, color: Colors.black87),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        ),
+        // Offline Indicator Badge
+        if (isOffline)
+          Positioned(
+            top: 12,
+            right: 12,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black87,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.teal.shade300, width: 1.5),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.offline_pin, color: Colors.tealAccent, size: 16),
+                  SizedBox(width: 6),
+                  Text(
+                    'Offline Map Active',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }

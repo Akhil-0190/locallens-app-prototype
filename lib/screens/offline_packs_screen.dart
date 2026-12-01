@@ -272,19 +272,42 @@ class _OfflinePacksScreenState extends ConsumerState<OfflinePacksScreen> {
                   // Native AI Telemetry
                   aiCapsAsync.when(
                     data: (caps) {
+                      final edgeSupport = edgeSupportAsync.valueOrNull;
+                      final gemmaInstalled = (edgeSupport?.gemmaModelDownloaded ?? false) ||
+                          _gemmaProgress?.status == ModelDownloadStatus.ready;
+                      final gemmaEligible = edgeSupport?.gemmaE2bSupported ?? false;
+                      final String aiStatusText;
+                      final Color iconColor;
+                      if (gemmaInstalled) {
+                        aiStatusText =
+                            'On-Device AI: Gemma 4 E2B Active (${edgeSupport?.recommendedBackend ?? 'GPU'} • 100% Offline Ready)';
+                        iconColor = Colors.teal.shade700;
+                      } else if (caps.aicoreInstalled) {
+                        aiStatusText =
+                            'On-Device AI: AICore Active (Android ${caps.apiLevel})';
+                        iconColor = Colors.teal.shade700;
+                      } else if (gemmaEligible) {
+                        aiStatusText =
+                            'On-Device AI: Gemma 4 E2B Supported on this device (download below for offline AI).';
+                        iconColor = Colors.teal.shade600;
+                      } else {
+                        aiStatusText =
+                            'On-Device AI: Cloud Gemini active; offline phrasebooks & cached maps work without internet.';
+                        iconColor = Colors.amber.shade800;
+                      }
                       return Row(
                         children: [
                           Icon(
-                            caps.aicoreInstalled ? Icons.smart_toy : Icons.smart_toy_outlined,
+                            gemmaInstalled || caps.aicoreInstalled
+                                ? Icons.smart_toy
+                                : Icons.smart_toy_outlined,
                             size: 18,
-                            color: Colors.amber[800],
+                            color: iconColor,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              caps.aicoreInstalled
-                                  ? 'On-Device AI: AICore Active (Android ${caps.apiLevel})'
-                                  : 'On-Device AI: Requires Android 14+ AICore hardware. Running unassisted mode.',
+                              aiStatusText,
                               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                     color: Colors.grey[800],
                                   ),

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/spot_card.dart';
 import '../models/traveler_preferences.dart';
+import '../providers/route_providers.dart';
 import '../providers/spot_providers.dart';
 import '../providers/traveler_providers.dart';
 import '../services/group_capacity_service.dart';
@@ -27,8 +28,27 @@ class MatchVibeScreen extends ConsumerStatefulWidget {
 }
 
 class _MatchVibeScreenState extends ConsumerState<MatchVibeScreen> {
-  // 0 = Curated Spot Cards (Domain 06), 1 = 3-Stop Route Builder (D1)
+  // 0 = Curated Spot Cards, 1 = 3-Stop Route Builder
   int _selectedViewIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _hydrateActiveReservations());
+  }
+
+  Future<void> _hydrateActiveReservations() async {
+    try {
+      final active = await ref.read(groupCapacityServiceProvider).listMyReservations();
+      if (mounted && active.isNotEmpty) {
+        final merged = Map<String, BookedVisitModel>.from(ref.read(bookedVisitsProvider));
+        merged.addAll(active);
+        ref.read(bookedVisitsProvider.notifier).state = merged;
+      }
+    } catch (_) {
+      // Non-fatal if offline
+    }
+  }
 
   static const List<String> _availableVibes = [
     'Street Food',
@@ -47,7 +67,10 @@ class _MatchVibeScreenState extends ConsumerState<MatchVibeScreen> {
 
     final selectedVibes = ref.read(selectedVibesProvider);
     final groupSize = ref.read(groupSizeProvider);
-    final allSpots = await ref.read(spotServiceProvider).getVerifiedSpots();
+    final selectedHood = ref.read(selectedNeighborhoodFilterProvider);
+    final allSpots = await ref.read(spotServiceProvider).getVerifiedSpots(
+          neighborhood: selectedHood,
+        );
 
     final sortedSpots = List<SpotCard>.from(allSpots)
       ..sort((a, b) {
@@ -163,14 +186,123 @@ class _MatchVibeScreenState extends ConsumerState<MatchVibeScreen> {
   Future<void> _reserveHourlySlot(SpotCard spot) async {
     final groupService = ref.read(groupCapacityServiceProvider);
     final activeGroup = ref.read(activeGroupSessionProvider);
-    final partySize = activeGroup != null
-        ? activeGroup.members.length
-        : ref.read(groupSizeProvider);
+    int selectedPartySize = activeGroup != null
+        ? activeGroup.members.length.clamp(1, 6)
+        : ref.read(groupSizeProvider).clamp(1, 6);
+
+    // Build next 4 hourly time slots in local time for clear user selection
+    final nowLocal = DateTime.now();
+    final slotOptions = List.generate(4, (offset) {
+      final localHour = DateTime(
+        nowLocal.year,
+        nowLocal.month,
+        nowLocal.day,
+        nowLocal.hour,
+      ).add(Duration(hours: offset));
+      final utcHour = localHour.toUtc();
+      final slotId = GroupCapacityService.deriveSlotId(forTime: utcHour);
+      final startHour12 = localHour.hour % 12 == 0 ? 12 : localHour.hour % 12;
+      final endHour12 = (localHour.hour + 1) % 12 == 0 ? 12 : (localHour.hour + 1) % 12;
+      final startAmPm = localHour.hour >= 12 ? 'PM' : 'AM';
+      final endAmPm = ((localHour.hour + 1) % 24) >= 12 ? 'PM' : 'AM';
+      final label = offset == 0
+          ? 'Now ($startHour12:00 $startAmPm – $endHour12:00 $endAmPm)'
+          : '$startHour12:00 $startAmPm – $endHour12:00 $endAmPm';
+      return (slotId: slotId, label: label);
+    });
+    String selectedSlotId = slotOptions.first.slotId;
+    String selectedSlotLabel = slotOptions.first.label;
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final remaining = (spot.hourlyLimit - spot.currentVisitors).clamp(0, spot.hourlyLimit);
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Reserve Slot • ${spot.spotName}',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Currently ${spot.currentVisitors}/${spot.hourlyLimit} visitors ($remaining slot(s) open)',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Choose Time Window',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: slotOptions.map((opt) {
+                      final isSel = selectedSlotId == opt.slotId;
+                      return ChoiceChip(
+                        label: Text(opt.label, style: const TextStyle(fontSize: 12)),
+                        selected: isSel,
+                        onSelected: (_) {
+                          setSheetState(() {
+                            selectedSlotId = opt.slotId;
+                            selectedSlotLabel = opt.label;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Party Size',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [1, 2, 3, 4].map((count) {
+                      return ChoiceChip(
+                        label: Text(count == 1 ? 'Solo (1)' : '$count Guests'),
+                        selected: selectedPartySize == count,
+                        onSelected: (_) {
+                          setSheetState(() => selectedPartySize = count);
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      icon: const Icon(Icons.event_available, size: 18),
+                      label: Text('Confirm $selectedPartySize Slot(s)'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    if (confirmed != true) return;
 
     try {
       final visit = await groupService.bookHourlySlot(
         placeId: spot.id,
-        partySize: partySize,
+        slotId: selectedSlotId,
+        partySize: selectedPartySize,
         groupSessionId: activeGroup?.sessionId,
         memberUserIds: activeGroup?.members.map((m) => m.userId).toList(),
       );
@@ -183,7 +315,7 @@ class _MatchVibeScreenState extends ConsumerState<MatchVibeScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Reserved $partySize hourly slot(s) at ${spot.spotName} (${visit.slotId})',
+              'Reserved $selectedPartySize slot(s) at ${spot.spotName} • $selectedSlotLabel',
             ),
           ),
         );
@@ -315,7 +447,7 @@ class _MatchVibeScreenState extends ConsumerState<MatchVibeScreen> {
               onPressed: () => context.push('/planner'),
               icon: const Icon(Icons.auto_awesome, size: 18),
               label: const Text(
-                '✨ Plan Custom Trip with AI (Solo / Squad)',
+                'Plan Custom Trip with AI (Solo / Squad)',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               ),
             ),
@@ -522,7 +654,7 @@ class _MatchVibeScreenState extends ConsumerState<MatchVibeScreen> {
                           ),
                         ),
                         Text(
-                          'Domain 06 Canonical Places',
+                          'Live Maps Grounded',
                           style: TextStyle(
                             fontSize: 11,
                             color: Colors.grey.shade600,
@@ -651,7 +783,20 @@ class _MatchVibeScreenState extends ConsumerState<MatchVibeScreen> {
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                   ),
                   FilledButton.tonalIcon(
-                    onPressed: () => context.push('/route'),
+                    onPressed: () {
+                      final builtSpots = ref.read(matchedRouteProvider);
+                      if (builtSpots.length >= 2) {
+                        final hood = ref.read(selectedNeighborhoodFilterProvider);
+                        ref.read(activeRouteProvider.notifier).loadRouteForSpots(
+                              builtSpots,
+                              neighborhood: hood,
+                              routeTitle: hood != null && hood.isNotEmpty
+                                  ? '$hood Uncrowded Trail'
+                                  : 'Custom Uncrowded Trail',
+                            );
+                      }
+                      context.push('/route');
+                    },
                     icon: const Icon(Icons.map, size: 16),
                     label: const Text('Start Walking Tour'),
                   ),

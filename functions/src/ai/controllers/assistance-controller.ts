@@ -24,7 +24,29 @@ import { ApiSuccessResponse } from '../../types/contracts/index.js';
 const assistanceCallableOptions = {
   secrets: [geminiApiKey, mapsApiKey],
   memory: '512MiB' as const,
+  timeoutSeconds: 120,
 };
+
+function toCleanHttpsError(err: any, fallbackMessage: string): HttpsError {
+  if (err instanceof HttpsError) return err;
+  const msg = String(err?.message || '');
+  if (
+    err?.code === 'AI_RATE_LIMIT' ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('429') ||
+    msg.includes('quota') ||
+    msg.includes('Rate limit')
+  ) {
+    return new HttpsError(
+      'resource-exhausted',
+      'Cloud AI quota is temporarily busy. Try again in a moment or use On-Device Gemma 4.'
+    );
+  }
+  if (err?.code === 'AI_TIMEOUT' || msg.includes('timed out')) {
+    return new HttpsError('deadline-exceeded', 'AI request timed out. Please try again.');
+  }
+  return new HttpsError('internal', fallbackMessage);
+}
 import {
   assertRateLimit,
   assertLiveSessionTokenIssuance,
@@ -132,8 +154,8 @@ export const askStreetCopilot = onCall(assistanceCallableOptions, async (request
     const result = await serviceAskCopilot(parseResult.data);
     return successEnvelope(result, startMs);
   } catch (err: any) {
-    logger.error('askStreetCopilot error', { err });
-    throw new HttpsError('internal', err.message || 'Failed to query Street Copilot.');
+    logger.error('askStreetCopilot error', { errorMessage: err?.message, code: err?.code });
+    throw toCleanHttpsError(err, 'Street Copilot is temporarily unavailable. Try On-Device Gemma 4 or retry shortly.');
   }
 });
 
@@ -347,7 +369,7 @@ export const generateTripPlan = onCall(assistanceCallableOptions, async (request
     const plan = await serviceGenerateTripPlan(request.data as any);
     return successEnvelope(plan, startMs);
   } catch (err: any) {
-    logger.error('generateTripPlan error', { err });
-    throw new HttpsError('internal', err.message || 'Failed to generate trip plan.');
+    logger.error('generateTripPlan error', { errorMessage: err?.message, code: err?.code });
+    throw toCleanHttpsError(err, 'Unable to generate trip plan right now. Please try again.');
   }
 });

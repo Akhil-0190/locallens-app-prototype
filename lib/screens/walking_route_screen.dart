@@ -165,8 +165,11 @@ class _WalkingRouteScreenState extends ConsumerState<WalkingRouteScreen> {
   Future<void> _openExternalDirections(WalkingRoute route) async {
     final originQuery = '${route.origin.latitude},${route.origin.longitude}';
     final destinationCoord = '${route.destination.latitude},${route.destination.longitude}';
+    final waypointsParam = route.waypoints.isNotEmpty
+        ? '&waypoints=${Uri.encodeComponent(route.waypoints.map((w) => '${w.latitude},${w.longitude}').join('|'))}'
+        : '';
     final url =
-        'https://www.google.com/maps/dir/?api=1&origin=$originQuery&destination=$destinationCoord&travelmode=walking';
+        'https://www.google.com/maps/dir/?api=1&origin=$originQuery&destination=$destinationCoord$waypointsParam&travelmode=walking';
     final uri = Uri.tryParse(url);
     if (uri != null) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -214,12 +217,17 @@ class _WalkingRouteScreenState extends ConsumerState<WalkingRouteScreen> {
   }
 
   // D-B6: Community crowd reporting.
-  void _openCrowdReportDialog(BuildContext context, String placeId) {
+  void _openCrowdReportDialog(BuildContext context, String placeId, {String? spotLabel}) {
+    final titleText = spotLabel ??
+        placeId
+            .replaceAll(RegExp(r'^place_'), '')
+            .replaceAll(RegExp(r'_\d+$'), '')
+            .replaceAll('_', ' ');
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          'Report Crowd: ${placeId.replaceAll('_', ' ').toUpperCase()}',
+          'Report Crowd: $titleText',
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -783,6 +791,19 @@ class _WalkingRouteScreenState extends ConsumerState<WalkingRouteScreen> {
                             ),
                           ),
                         ),
+                        if (route.waypointPlaceIds.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: OutlinedButton.icon(
+                              onPressed: () => _openCrowdReportDialog(
+                                context,
+                                route.waypointPlaceIds.first,
+                                spotLabel: route.stopNames[route.waypointPlaceIds.first],
+                              ),
+                              icon: const Icon(Icons.groups_outlined, size: 16),
+                              label: const Text('Crowd'),
+                            ),
+                          ),
                         OutlinedButton.icon(
                           onPressed: () => _openExternalDirections(route),
                           icon: const Icon(Icons.navigation, size: 16),
@@ -804,6 +825,15 @@ class _WalkingRouteScreenState extends ConsumerState<WalkingRouteScreen> {
 
                     ...List.generate(route.waypointPlaceIds.length, (idx) {
                       final placeId = route.waypointPlaceIds[idx];
+                      final stopDisplayName = route.stopNames[placeId] ??
+                          placeId
+                              .replaceAll(RegExp(r'^place_'), '')
+                              .replaceAll(RegExp(r'_\d+$'), '')
+                              .replaceAll('_', ' ')
+                              .split(' ')
+                              .where((w) => w.isNotEmpty)
+                              .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+                              .join(' ');
                       final isConstrained =
                           placeId == 'place_ctr_malleshwaram_01';
 
@@ -822,7 +852,7 @@ class _WalkingRouteScreenState extends ConsumerState<WalkingRouteScreen> {
                             ),
                           ),
                           title: Text(
-                            placeId.replaceAll('_', ' ').toUpperCase(),
+                            stopDisplayName,
                             style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
@@ -1200,9 +1230,11 @@ class _StreetAssistanceSheetState
       });
     } catch (e) {
       if (!mounted) return;
+      final cleanError = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
       setState(() {
-        _conversationResponse =
-            'Street Copilot is currently unavailable ($e). Use Offline AI Tip on any stop or check connectivity.';
+        _conversationResponse = cleanError.length > 220
+            ? 'Street Copilot is temporarily busy. Try again in a moment, or download Gemma 4 E2B in Offline Packs for instant on-device answers.'
+            : cleanError;
         _isAskingAI = false;
       });
     }

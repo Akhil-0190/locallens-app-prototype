@@ -488,7 +488,7 @@ void main() {
       await tester.tap(saveGuidanceBtn);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Guidance request drafted locally!'), findsOneWidget);
+      expect(find.textContaining('Guidance request saved'), findsOneWidget);
     });
 
     test('Production MonetizationService fails honestly with AppFailure when offline/uninitialized', () async {

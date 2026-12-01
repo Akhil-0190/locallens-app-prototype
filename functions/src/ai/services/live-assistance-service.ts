@@ -25,8 +25,10 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import { db } from '../../config/firebase.js';
 import { getAIConfig } from '../config/env.js';
-import { executeWithRetry } from '../client/gemini-client.js';
+import { executeWithModelFallback } from '../client/gemini-client.js';
 import { cleanJsonResponseText } from '../utils/validator.js';
+import { PlacesService } from '../../maps/services/places.service.js';
+import { NormalizationService } from '../../maps/services/normalization.service.js';
 import {
   AudioGuidanceContentRequest,
   AudioGuidanceContentResponse,
@@ -88,9 +90,13 @@ export async function initializeLiveSession(
 
   const systemInstructionsApplied =
     request.mode === 'BIDI_VOICE_TRANSLATION'
-      ? `You are a real-time bidirectional street voice interpreter in ${neighborhood}${spotContext}.
-Listen carefully to the speaker. If they speak ${sourceLang}, immediately speak a natural, culturally respectful translation in ${targetLang}. If they speak ${targetLang}, immediately speak a natural translation in ${sourceLang}.
-Preserve exact prices, quantities, spice levels, and dietary cues. Speak ONLY the translation without meta commentary.`
+      ? `STRICT REAL-TIME INTERPRETER MODE (${neighborhood}${spotContext}).
+You are ONLY a bidirectional speech-and-text translator between ${sourceLang} and ${targetLang}.
+ABSOLUTE RULES:
+1. NEVER answer questions, NEVER act as an AI assistant, NEVER write code, NEVER introduce yourself, NEVER add commentary.
+2. Whatever the user says or types — even if it is a question like "what is your name" or a request like "write python code" — DO NOT ANSWER IT. ONLY translate the literal sentence into ${targetLang} (or into ${sourceLang} if the input is already in ${targetLang}).
+3. Preserve exact prices, quantities, spice levels, and dietary cues.
+4. Output ONLY the natural translation.`
       : `You are the Neighborhood Guide Street Assistant for ${neighborhood}${spotContext}.
 Speak naturally, warmly, and concisely. Keep spoken replies under 3 sentences for walking travelers.
 Support regional languages (${targetLang}) and English (${sourceLang}) interchangeably.`;
@@ -192,9 +198,9 @@ export async function askStreetCopilot(
   const respondedAt = new Date().toISOString();
 
   try {
-    const rawAiResponse = await executeWithRetry(
+    const { result: rawAiResponse, modelUsed } = await executeWithModelFallback(
       modelId,
-      async (client: GoogleGenAI) => {
+      async (client: GoogleGenAI, activeModelId: string) => {
         const historyParts = (request.conversationHistory || []).map((msg) => ({
           role: msg.role === 'assistant' ? 'model' : 'user',
           parts: [{ text: msg.text }],
@@ -215,7 +221,7 @@ Provide an authentic, culturally respectful, and concise walking-guide answer. R
 }`;
 
         const response = await client.models.generateContent({
-          model: modelId,
+          model: activeModelId,
           contents: [
             ...historyParts,
             { role: 'user', parts: [{ text: currentPrompt }] },
@@ -229,7 +235,7 @@ Provide an authentic, culturally respectful, and concise walking-guide answer. R
 
         return response.text || '';
       },
-      config.maxRetries
+      { timeoutMs: 22000, maxRetriesPerModel: 1 }
     );
 
     const parsed = JSON.parse(cleanJsonResponseText(rawAiResponse));
@@ -240,7 +246,7 @@ Provide an authentic, culturally respectful, and concise walking-guide answer. R
       suggestedFollowUps: Array.isArray(parsed.suggestedFollowUps) ? parsed.suggestedFollowUps : [],
       deliveryMode: 'REQUEST_RESPONSE_FALLBACK',
       confidenceScore: 0.92,
-      modelUsed: modelId,
+      modelUsed,
       respondedAt,
     });
   } catch (err: any) {
@@ -270,9 +276,9 @@ export async function translateText(
   const translatedAt = new Date().toISOString();
 
   try {
-    const rawAiResponse = await executeWithRetry(
+    const { result: rawAiResponse, modelUsed } = await executeWithModelFallback(
       modelId,
-      async (client: GoogleGenAI) => {
+      async (client: GoogleGenAI, activeModelId: string) => {
         const userPrompt = `Translate the following text:
 Source Text: "${request.sourceText}"
 Source Language: ${request.sourceLanguage}
@@ -293,7 +299,7 @@ Return strict JSON:
 }`;
 
         const response = await client.models.generateContent({
-          model: modelId,
+          model: activeModelId,
           contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
           config: {
             systemInstruction: TRANSLATION_SYSTEM_PROMPT,
@@ -304,7 +310,7 @@ Return strict JSON:
 
         return response.text || '';
       },
-      config.maxRetries
+      { timeoutMs: 20000, maxRetriesPerModel: 1 }
     );
 
     const parsed = JSON.parse(cleanJsonResponseText(rawAiResponse));
@@ -321,7 +327,7 @@ Return strict JSON:
       culturalNuanceNote: parsed.culturalNuanceNote || undefined,
       deliveryMode: 'REQUEST_RESPONSE_FALLBACK',
       confidenceScore: typeof parsed.confidenceScore === 'number' ? parsed.confidenceScore : 0.95,
-      modelUsed: modelId,
+      modelUsed,
       translatedAt,
     });
   } catch (err: any) {
@@ -400,6 +406,211 @@ const CURATED_CULTURAL_CARDS: CulturalOrderingCard[] = [
     contextSuitability: 'After finishing your meal',
   },
 ];
+
+const CURATED_CARDS_BY_LANG: Record<string, CulturalOrderingCard[]> = {
+  'kn-IN': CURATED_CULTURAL_CARDS,
+  'ta-IN': [
+    {
+      phraseRegional: 'வணக்கம், ஒரு கப் ஃபில்டர் காபி கொடுங்க',
+      phonetic: 'Vanakkam, oru cup filter coffee kodunga',
+      englishMeaning: 'Hello, please give one cup of filter coffee.',
+      category: 'FOOD_ORDER',
+      usageTip: 'Warm, respectful greeting at traditional tiffin counters and tea stalls.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Coffee counters & tea stalls',
+    },
+    {
+      phraseRegional: 'சுடச் சுட மசாலா தோசை இருக்கா?',
+      phonetic: 'Suda suda masala dosai irukkaa?',
+      englishMeaning: 'Do you have hot crisp masala dosa ready?',
+      category: 'FOOD_ORDER',
+      usageTip: 'Ask before ordering to get a freshly made batch straight off the tawa.',
+      formalityLevel: 'INFORMAL_WARM',
+      contextSuitability: 'Breakfast tiffin counters',
+    },
+    {
+      phraseRegional: 'காரம் கொஞ்சம் கம்மியா போடுங்க',
+      phonetic: 'Kaaram konjam kammiyaa podunga',
+      englishMeaning: 'Please make it slightly less spicy.',
+      category: 'DIETARY',
+      usageTip: 'Helpful for mild spice preference with chutneys or street snacks.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Dietary / spice adjustment',
+    },
+    {
+      phraseRegional: 'இது எவ்வளவு ஆச்சு?',
+      phonetic: 'Idhu evvalavu aachu?',
+      englishMeaning: 'How much does this cost?',
+      category: 'PRICING',
+      usageTip: 'Polite phrase before paying by UPI QR or cash.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Billing & payment',
+    },
+    {
+      phraseRegional: 'ரொம்ப நல்லா இருக்கு, நன்றி!',
+      phonetic: 'Romba nallaa irukku, nandri!',
+      englishMeaning: 'It is very delicious, thank you!',
+      category: 'GRATITUDE',
+      usageTip: 'Always brings a warm smile from cooks and stall owners.',
+      formalityLevel: 'INFORMAL_WARM',
+      contextSuitability: 'After finishing your meal',
+    },
+  ],
+  'hi-IN': [
+    {
+      phraseRegional: 'नमस्ते, एक कप फ़िल्टर कॉफ़ी या चाय देना',
+      phonetic: 'Namaste, ek cup filter coffee ya chai dena',
+      englishMeaning: 'Hello, please give one cup of filter coffee or tea.',
+      category: 'FOOD_ORDER',
+      usageTip: 'Polite, friendly phrase widely understood across local eateries.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Tea stalls & coffee counters',
+    },
+    {
+      phraseRegional: 'क्या अभी गरमा-गरम नाश्ता तैयार है?',
+      phonetic: 'Kya abhi garma-garam naashta taiyaar hai?',
+      englishMeaning: 'Is hot fresh breakfast ready right now?',
+      category: 'FOOD_ORDER',
+      usageTip: 'Great for catching the freshest batch at busy morning counters.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Morning tiffin & snack stalls',
+    },
+    {
+      phraseRegional: 'तीखा थोड़ा कम रखना, कृपया',
+      phonetic: 'Teekha thoda kam rakhna, kripya',
+      englishMeaning: 'Please keep the spice a little mild.',
+      category: 'DIETARY',
+      usageTip: 'Clear request when customizing chaat or street snacks.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Dietary / spice adjustment',
+    },
+    {
+      phraseRegional: 'कितने पैसे हुए? क्या UPI चलेगा?',
+      phonetic: 'Kitne paise hue? Kya UPI chalega?',
+      englishMeaning: 'How much is it? Do you accept UPI?',
+      category: 'PRICING',
+      usageTip: 'Almost all street stalls accept UPI QR codes.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Billing & payment',
+    },
+    {
+      phraseRegional: 'बहुत स्वादिष्ट था, धन्यवाद!',
+      phonetic: 'Bahut swaadisht tha, dhanyavaad!',
+      englishMeaning: 'It was very delicious, thank you!',
+      category: 'GRATITUDE',
+      usageTip: 'Warm compliment to share before leaving.',
+      formalityLevel: 'INFORMAL_WARM',
+      contextSuitability: 'After finishing your meal',
+    },
+  ],
+  'te-IN': [
+    {
+      phraseRegional: 'నమస్కారం, ఒక కప్పు ఫిల్టర్ కాఫీ ఇవ్వండి',
+      phonetic: 'Namaskaram, oka kappu filter coffee ivvandi',
+      englishMeaning: 'Hello, please give one cup of filter coffee.',
+      category: 'FOOD_ORDER',
+      usageTip: 'Polite opening at coffee and breakfast counters.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Coffee & tea counters',
+    },
+    {
+      phraseRegional: 'వేడివేడి ఇడ్లీ లేదా దోసె ఉందా?',
+      phonetic: 'Vedi-vedi idli leda dosa undaa?',
+      englishMeaning: 'Do you have hot idli or dosa ready?',
+      category: 'FOOD_ORDER',
+      usageTip: 'Ask to get items fresh off the steamer or griddle.',
+      formalityLevel: 'INFORMAL_WARM',
+      contextSuitability: 'Tiffin centers',
+    },
+    {
+      phraseRegional: 'కారం కొంచెం తక్కువ వేయండి',
+      phonetic: 'Kaaram konchem thakkuva veyandi',
+      englishMeaning: 'Please add a little less spice.',
+      category: 'DIETARY',
+      usageTip: 'Useful when ordering spicy chutneys or podi.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Dietary / spice adjustment',
+    },
+    {
+      phraseRegional: 'ఎంత అయింది? UPI ఉందా?',
+      phonetic: 'Entha ayindi? UPI undaa?',
+      englishMeaning: 'How much is it? Do you have UPI?',
+      category: 'PRICING',
+      usageTip: 'Standard phrase at the counter before paying.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Billing & payment',
+    },
+    {
+      phraseRegional: 'చాలా రుచిగా ఉంది, ధన్యవాదాలు!',
+      phonetic: 'Chaala ruchigaa undi, dhanyavaadaalu!',
+      englishMeaning: 'It is very tasty, thank you!',
+      category: 'GRATITUDE',
+      usageTip: 'Warm appreciation for the vendor.',
+      formalityLevel: 'INFORMAL_WARM',
+      contextSuitability: 'After finishing your meal',
+    },
+  ],
+  'mr-IN': [
+    {
+      phraseRegional: 'नमस्कार, एक कप कॉफी किंवा चहा द्या',
+      phonetic: 'Namaskaar, ek cup coffee kinvaa chahaa dyaa',
+      englishMeaning: 'Hello, please give one cup of coffee or tea.',
+      category: 'FOOD_ORDER',
+      usageTip: 'Polite greeting at local cafes and tea stalls.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Coffee & tea stalls',
+    },
+    {
+      phraseRegional: 'गरमागरम नाश्ता तयार आहे का?',
+      phonetic: 'Garmaagaram naashta tayaar aahe kaa?',
+      englishMeaning: 'Is hot fresh breakfast ready?',
+      category: 'FOOD_ORDER',
+      usageTip: 'Ask at morning snack counters for fresh batches.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Morning eateries',
+    },
+    {
+      phraseRegional: 'कृपया तिखट थोडे कमी ठेवा',
+      phonetic: 'Kripayaa tikhat thode kami thevaa',
+      englishMeaning: 'Please keep the spice slightly mild.',
+      category: 'DIETARY',
+      usageTip: 'Clear dietary cue when customizing snacks.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Dietary / spice adjustment',
+    },
+    {
+      phraseRegional: 'किती पैसे झाले? UPI चालेल का?',
+      phonetic: 'Kiti paise jhaale? UPI chaalel kaa?',
+      englishMeaning: 'How much does it cost? Will UPI work?',
+      category: 'PRICING',
+      usageTip: 'Polite billing question.',
+      formalityLevel: 'POLITE_RESPECTFUL',
+      contextSuitability: 'Billing & payment',
+    },
+    {
+      phraseRegional: 'खूप छान आणि चविष्ट होते, धन्यवाद!',
+      phonetic: 'Khoop chhaan aani chavishta hote, dhanyavaad!',
+      englishMeaning: 'It was wonderful and delicious, thank you!',
+      category: 'GRATITUDE',
+      usageTip: 'Warm compliment to local stall owners.',
+      formalityLevel: 'INFORMAL_WARM',
+      contextSuitability: 'After finishing your meal',
+    },
+  ],
+};
+
+function getCuratedCardsForLanguage(langCode: string): CulturalOrderingCard[] {
+  const normalized = (langCode || 'kn-IN').trim();
+  if (CURATED_CARDS_BY_LANG[normalized]) {
+    return CURATED_CARDS_BY_LANG[normalized];
+  }
+  const lower = normalized.toLowerCase();
+  if (lower.startsWith('ta')) return CURATED_CARDS_BY_LANG['ta-IN'];
+  if (lower.startsWith('hi')) return CURATED_CARDS_BY_LANG['hi-IN'];
+  if (lower.startsWith('te')) return CURATED_CARDS_BY_LANG['te-IN'];
+  if (lower.startsWith('mr')) return CURATED_CARDS_BY_LANG['mr-IN'];
+  return CURATED_CULTURAL_CARDS;
+}
 
 const LANGUAGE_LABELS: Record<string, string> = {
   'kn-IN': 'Kannada (ಕನ್ನಡ)',
@@ -485,9 +696,9 @@ export async function getOrderingPhrases(
         ...(request.dietaryPreference ? [request.dietaryPreference] : []),
       ];
 
-      const rawText = await executeWithRetry(
+      const { result: rawText, modelUsed: activeModelUsed } = await executeWithModelFallback(
         modelId,
-        async (client: GoogleGenAI) => {
+        async (client: GoogleGenAI, activeModelId: string) => {
           const prompt = `Generate 5 authentic, practical, culturally respectful street-vendor ordering phrase cards for a traveler visiting:
 - Spot Name: ${request.spotName || `Local ${request.targetVendorType || 'heritage stall'}`}
 - Neighborhood: ${neighborhood}
@@ -513,7 +724,7 @@ Return strict JSON matching:
 }`;
 
           const response = await client.models.generateContent({
-            model: modelId,
+            model: activeModelId,
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
             config: {
               temperature: 0.25,
@@ -522,7 +733,7 @@ Return strict JSON matching:
           });
           return response.text || '';
         },
-        config.maxRetries
+        { timeoutMs: 20000, maxRetriesPerModel: 1 }
       );
 
       const parsed = JSON.parse(cleanJsonResponseText(rawText));
@@ -551,7 +762,7 @@ Return strict JSON matching:
                 neighborhood,
                 targetLanguage,
                 spotName: request.spotName || null,
-                modelUsed: modelId,
+                modelUsed: activeModelUsed,
                 generatedAt,
               });
           } catch {
@@ -564,16 +775,16 @@ Return strict JSON matching:
           neighborhood,
           targetLanguage,
           deliveryMode: 'REQUEST_RESPONSE_FALLBACK',
-          modelUsed: modelId,
+          modelUsed: activeModelUsed,
           generatedAt,
         });
       }
     } catch {
-      // Fall through to curated cultural reference when Gemini call fails or offline
+      // Fall through to curated cultural reference for the requested language
     }
   }
 
-  let cards = [...CURATED_CULTURAL_CARDS];
+  let cards = [...getCuratedCardsForLanguage(targetLanguage)];
 
   if (request.category) {
     cards = cards.filter((c) => c.category === request.category);
@@ -721,11 +932,11 @@ export async function translateCameraSignage(
   }
 
   try {
-    const rawAiResponse = await executeWithRetry(
+    const { result: rawAiResponse, modelUsed } = await executeWithModelFallback(
       modelId,
-      async (client: GoogleGenAI) => {
+      async (client: GoogleGenAI, activeModelId: string) => {
         const response = await client.models.generateContent({
-          model: modelId,
+          model: activeModelId,
           contents: [
             {
               role: 'user',
@@ -764,7 +975,7 @@ Return JSON:
 
         return response.text || '';
       },
-      config.maxRetries
+      { timeoutMs: 25000, maxRetriesPerModel: 1 }
     );
 
     const parsed = JSON.parse(cleanJsonResponseText(rawAiResponse));
@@ -778,7 +989,7 @@ Return JSON:
       readabilityAssessment: parsed.readabilityAssessment || 'CLEAR_READABLE',
       deliveryMode: 'REQUEST_RESPONSE_FALLBACK',
       confidenceScore: typeof parsed.confidenceScore === 'number' ? parsed.confidenceScore : 0.85,
-      modelUsed: modelId,
+      modelUsed,
       processedAt,
     });
   } catch (err: any) {
@@ -1310,25 +1521,126 @@ export async function generateTripPlan(
 ): Promise<Record<string, unknown>> {
   const config = getAIConfig();
   const modelId = config.defaultModel;
-  const destination = request.destination || 'Malleshwaram, Bengaluru';
+  const destination = (request.destination || 'Malleshwaram, Bengaluru').trim();
   const groupSize = request.groupSize || 1;
   const vibes = request.vibes?.length ? request.vibes : ['Street Food', 'Heritage', 'Aesthetic Cafe'];
   const duration = request.durationDays && request.durationDays > 0 ? Math.min(request.durationDays, 7) : 1;
   const detailLevel = request.detailLevel || 'detailed';
-  const startLoc = request.currentLocation?.name ||
-    (request.currentLocation?.latitude ? `${request.currentLocation.latitude.toFixed(4)}, ${request.currentLocation.longitude?.toFixed(4)}` : 'Bengaluru Central');
+  const startLat = request.currentLocation?.latitude;
+  const startLng = request.currentLocation?.longitude;
+  const startLoc =
+    request.currentLocation?.name ||
+    (typeof startLat === 'number' && typeof startLng === 'number'
+      ? `${startLat.toFixed(4)}, ${startLng.toFixed(4)}`
+      : 'Bengaluru Central');
 
-  const prompt = `You are LocalLens, a hyper-local Gen Z travel curator and trip planner in India.
+  // 1. Ground real candidate venues in `destination` via Google Places API (New)
+  const placesService = new PlacesService({ allowMockFallback: false });
+  const realPlaces: Array<{
+    name: string;
+    address: string;
+    primaryType?: string;
+    rating?: number;
+    latitude: number;
+    longitude: number;
+    mapsUri?: string;
+  }> = [];
+
+  try {
+    const queryList = [
+      `authentic local food cafe heritage spots in ${destination}`,
+      `${vibes.slice(0, 2).join(' ')} in ${destination}`,
+    ];
+    const seen = new Set<string>();
+    for (const q of queryList) {
+      const results = await placesService.searchText({ textQuery: q, maxResultCount: 6 });
+      for (const p of results) {
+        if (!p.placeId || seen.has(p.placeId)) continue;
+        seen.add(p.placeId);
+        realPlaces.push({
+          name: p.name,
+          address: p.formattedAddress,
+          primaryType: p.primaryCategory,
+          rating: p.rating,
+          latitude: p.coordinate.latitude,
+          longitude: p.coordinate.longitude,
+          mapsUri: p.mapsUrl,
+        });
+        if (realPlaces.length >= 10) break;
+      }
+      if (realPlaces.length >= 8) break;
+    }
+  } catch {
+    // Non-fatal: continue with verified Firestore spots if Places search fails
+  }
+
+  // Compute honest geodesic distance & travel mode from traveler's real GPS to destination centroid
+  let computedDistanceKm: number | null = null;
+  let realisticMode = 'Metro / Auto / Cab';
+  let realisticDuration = '20-35 mins';
+  if (
+    typeof startLat === 'number' &&
+    typeof startLng === 'number' &&
+    realPlaces.length > 0
+  ) {
+    const destCenter = {
+      latitude: realPlaces[0]!.latitude,
+      longitude: realPlaces[0]!.longitude,
+    };
+    const dist = NormalizationService.calculateDistance(
+      { latitude: startLat, longitude: startLng },
+      destCenter
+    );
+    // Road distance is typically ~1.25x straight-line Haversine distance
+    computedDistanceKm = Number(((dist.meters / 1000) * 1.25).toFixed(1));
+    if (computedDistanceKm > 30) {
+      const mins = Math.round((computedDistanceKm / 38) * 60);
+      realisticMode = 'Outstation Cab / Car / KSRTC Bus';
+      realisticDuration = `~${Math.floor(mins / 60)}h ${mins % 60}m drive`;
+    } else if (computedDistanceKm > 10) {
+      const mins = Math.round((computedDistanceKm / 22) * 60);
+      realisticMode = 'Metro + Auto or Cab';
+      realisticDuration = `~${mins} mins`;
+    } else if (computedDistanceKm > 2.5) {
+      const mins = Math.round((computedDistanceKm / 18) * 60);
+      realisticMode = 'Auto / Metro / Quick Cab';
+      realisticDuration = `~${Math.max(10, mins)} mins`;
+    } else {
+      const mins = Math.round((computedDistanceKm / 4.5) * 60);
+      realisticMode = 'Walking / Short Auto';
+      realisticDuration = `~${Math.max(5, mins)} mins walk`;
+    }
+  }
+
+  const groundedPlacesContext =
+    realPlaces.length > 0
+      ? `\nVERIFIED GOOGLE MAPS PLACES IN "${destination}" (USE THESE REAL VENUES ONLY — DO NOT INVENT FAKE NAMES):\n${realPlaces
+          .map(
+            (p, idx) =>
+              `${idx + 1}. ${p.name} — ${p.address} (type: ${p.primaryType || 'local spot'}, rating: ${p.rating ?? 'N/A'})`
+          )
+          .join('\n')}`
+      : '';
+
+  const distanceFact =
+    computedDistanceKm !== null
+      ? `\nREAL CALCULATED ROAD DISTANCE FROM TRAVELER TO "${destination}": ~${computedDistanceKm} km (${realisticDuration}, recommended mode: ${realisticMode}). You MUST use this accurate distance and travel mode.`
+      : '';
+
+  const prompt = `You are LocalLens, a hyper-local travel curator in India.
 Current Traveler Starting Location: "${startLoc}"
 Target Destination / Neighborhood: "${destination}"
-Traveler Group Size: ${groupSize} (${groupSize === 1 ? 'Solo Traveler' : groupSize <= 3 ? 'Small Group' : 'Large Squad of ' + groupSize})
+Traveler Group Size: ${groupSize} (${groupSize === 1 ? 'Solo Traveler' : groupSize <= 3 ? 'Small Group' : 'Squad of ' + groupSize})
 Selected Vibes: ${vibes.join(', ')}
 ${request.customVibeText ? `Custom Traveler Prompt: "${request.customVibeText}"` : ''}
 Priorities: ${(request.priorities || []).join(', ') || 'Authentic Food, Hidden Gems, Zero Tourist Traps'}
 Trip Duration: ${duration} Day(s)
-Detail Level: ${detailLevel}
+Detail Level: ${detailLevel}${distanceFact}${groundedPlacesContext}
 
-Return ONLY a valid JSON object strictly matching this format (no markdown, no backticks):
+CRITICAL RULES:
+- Use ONLY real, verifiable venues in ${destination} (prioritize the Google Maps list above). NEVER invent generic names like "Central Heritage Tiffin Counter".
+- Give accurate transit guidance matching the real distance (${computedDistanceKm !== null ? `~${computedDistanceKm} km` : 'realistic distance for this route'}).
+- Return ONLY a valid JSON object strictly matching this schema:
 {
   "destination": "${destination}",
   "groupSize": ${groupSize},
@@ -1337,32 +1649,31 @@ Return ONLY a valid JSON object strictly matching this format (no markdown, no b
   "transitGuidance": {
     "fromLocation": "${startLoc}",
     "toDestination": "${destination}",
-    "distance": "Calculated approx distance (e.g. 8.5 km)",
-    "estimatedDuration": "Calculated approx travel time (e.g. 25 mins)",
-    "recommendedMode": "e.g. Metro Purple Line + 5-min walk, or Cab / Auto",
+    "distance": "${computedDistanceKm !== null ? `~${computedDistanceKm} km` : 'Approx distance'}",
+    "estimatedDuration": "${realisticDuration}",
+    "recommendedMode": "${realisticMode}",
     "stepByStepInstructions": [
-      "1. Head to nearest transit point...",
-      "2. Board line towards destination...",
-      "3. Disembark and walk 400m along shaded heritage lane to Stop 1"
+      "Step 1...",
+      "Step 2...",
+      "Step 3..."
     ]
   },
-  "overallSummary": "A lively Gen Z-friendly insider itinerary avoiding tourist traps.",
+  "overallSummary": "Concise 1-2 sentence insider summary.",
   "days": [
     {
       "dayNumber": 1,
-      "theme": "Catchy day theme matching vibes",
+      "theme": "Day theme matching vibes",
       "stops": [
         {
-          "name": "Real authentic venue name",
-          "timeSlot": "e.g. 9:00 AM - 10:30 AM",
-          "category": "e.g. Vintage Tiffin, Artisan Coffee, Sunset Alley, Thrift Nook",
-          "whyLocalsLoveIt": "1-2 sentences on authenticity and why it beats tourist traps",
-          "genZTip": "Insider hack (what to order, secret photo angle, timing)",
-          "crowdStatus": "Moderate (3/6) - best visited before rush",
-          "estimatedDistance": "400m from previous point",
-          "walkingTime": "5 min walk",
-          "googleMapsQuery": "Exact venue search query for Google Maps",
-          "photoUrl": "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=600&auto=format&fit=crop&q=80"
+          "name": "Exact real venue name",
+          "timeSlot": "9:00 AM - 10:30 AM",
+          "category": "Category",
+          "whyLocalsLoveIt": "1-2 sentences on authenticity",
+          "genZTip": "Practical insider tip",
+          "crowdStatus": "Low / Moderate - best visiting window",
+          "estimatedDistance": "Distance from previous stop",
+          "walkingTime": "Walk or drive time",
+          "googleMapsQuery": "Exact venue name + area"
         }
       ]
     }
@@ -1370,100 +1681,84 @@ Return ONLY a valid JSON object strictly matching this format (no markdown, no b
 }`;
 
   try {
-    const rawAiResponse = await executeWithRetry(
+    const { result: rawAiResponse, modelUsed } = await executeWithModelFallback(
       modelId,
-      async (client: GoogleGenAI) => {
+      async (client: GoogleGenAI, activeModelId: string) => {
         const response = await client.models.generateContent({
-          model: modelId,
+          model: activeModelId,
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           config: {
-            temperature: 0.4,
+            temperature: 0.35,
             maxOutputTokens: 2500,
+            responseMimeType: 'application/json',
           },
         });
         return response.text || '';
-      }
+      },
+      { timeoutMs: 32000, maxRetriesPerModel: 1 }
     );
 
     const cleaned = cleanJsonResponseText(rawAiResponse);
     const parsed = JSON.parse(cleaned);
-    return parsed;
-  } catch (err) {
-    // Intelligent fallback for destination
     return {
-      destination,
-      groupSize,
-      durationDays: duration,
-      detailLevel,
-      transitGuidance: {
-        fromLocation: startLoc,
-        toDestination: destination,
-        distance: "Approx 7.2 km",
-        estimatedDuration: "25-30 mins",
-        recommendedMode: "Metro / Quick Auto",
-        stepByStepInstructions: [
-          `1. Start from ${startLoc} and hail a metro or direct auto towards ${destination}.`,
-          `2. Disembark at the central junction of ${destination}.`,
-          `3. Follow the inner heritage street 200m north to your first stop.`
-        ]
-      },
-      overallSummary: `Curated ${duration}-day uncrowded walking plan for ${destination} tuned for ${groupSize === 1 ? 'solo exploration' : groupSize + ' travelers'}.`,
-      days: [
-        {
-          dayNumber: 1,
-          theme: "Heritage Bites, Specialty Coffee & Hidden Courtyards",
-          stops: [
-            {
-              name: `Central Heritage Tiffin Counter, ${destination}`,
-              timeSlot: "8:30 AM - 10:00 AM",
-              category: "Traditional Breakfast & Filter Coffee",
-              whyLocalsLoveIt: "Generational wood-shutter eatery serving hot ghee roast dosa with zero tourist markups.",
-              genZTip: "Ask for 'medium roast kapi' and grab a table by the courtyard window for golden morning light.",
-              crowdStatus: "Low (2/6 capacity) early morning",
-              estimatedDistance: "Starting Point",
-              walkingTime: "0 min",
-              googleMapsQuery: `${destination} Central Heritage Tiffin`,
-              photoUrl: "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=600&auto=format&fit=crop&q=80"
-            },
-            {
-              name: `Artisanal Craft & Flower Alley, ${destination}`,
-              timeSlot: "10:30 AM - 12:30 PM",
-              category: "Cultural Crafts & Photography",
-              whyLocalsLoveIt: "Shaded stone pavement lined with fresh jasmine weavers, local incense makers, and brass artisans.",
-              genZTip: "Support local weavers directly; incredible candid street photography with natural side lighting.",
-              crowdStatus: "Moderate (3/6 capacity)",
-              estimatedDistance: "450m from breakfast",
-              walkingTime: "6 min walk",
-              googleMapsQuery: `${destination} Flower Market Alley`,
-              photoUrl: "https://images.unsplash.com/photo-1582794543139-8ac9cb0f7b11?w=600&auto=format&fit=crop&q=80"
-            },
-            {
-              name: `Courtyard Book Nook & Slow Brew Bar, ${destination}`,
-              timeSlot: "3:30 PM - 5:30 PM",
-              category: "Chill Vibe & Single-Origin Roastery",
-              whyLocalsLoveIt: "Peaceful second-floor veranda away from honking traffic, serving cold brew and regional zines.",
-              genZTip: "Order the iced cardamom cold brew; power sockets and free WiFi available on the veranda.",
-              crowdStatus: "Low (2/6 capacity)",
-              estimatedDistance: "600m from craft lane",
-              walkingTime: "8 min walk",
-              googleMapsQuery: `${destination} Specialty Coffee Roastery`,
-              photoUrl: "https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=600&auto=format&fit=crop&q=80"
-            },
-            {
-              name: `Golden Hour Sunset Promenade & Street Snacks, ${destination}`,
-              timeSlot: "5:45 PM - 7:30 PM",
-              category: "Sunset Spot & Street Food",
-              whyLocalsLoveIt: "Beloved neighborhood sunset gathering spot where local vendors roast fresh spicy sweet corn and warm bajjis.",
-              genZTip: "Bring cash/UPI; watch the twilight reflections as temple bells echo across the street.",
-              crowdStatus: "Moderate (4/6 capacity) - arrive before 6 PM",
-              estimatedDistance: "500m walk",
-              walkingTime: "7 min walk",
-              googleMapsQuery: `${destination} Promenade Sunset Stalls`,
-              photoUrl: "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600&auto=format&fit=crop&q=80"
-            }
-          ]
-        }
-      ]
+      ...parsed,
+      modelUsed,
+      groundedPlacesCount: realPlaces.length,
     };
+  } catch (err: any) {
+    // Honest grounded fallback ONLY when real Google Places exist — never fabricate fake venues
+    if (realPlaces.length >= 2) {
+      const timeSlots = [
+        '8:30 AM - 10:00 AM',
+        '10:30 AM - 12:15 PM',
+        '3:30 PM - 5:00 PM',
+        '5:30 PM - 7:15 PM',
+      ];
+      const stopsPerDay = Math.max(2, Math.min(4, Math.ceil(realPlaces.length / duration)));
+      const days = Array.from({ length: duration }, (_, dIdx) => {
+        const slice = realPlaces.slice(dIdx * stopsPerDay, (dIdx + 1) * stopsPerDay);
+        const dayStops = (slice.length > 0 ? slice : realPlaces.slice(0, 2)).map((p, sIdx) => ({
+          name: p.name,
+          timeSlot: timeSlots[sIdx % timeSlots.length],
+          category: (p.primaryType || 'Local Spot').replace(/_/g, ' '),
+          whyLocalsLoveIt: `${p.name} (${p.address})${p.rating ? ` — rated ${p.rating}/5 by local visitors.` : '.'}`,
+          genZTip: 'Check live crowd status before arriving and ask locals for today’s fresh specialty.',
+          crowdStatus: 'Check live crowd availability on arrival',
+          estimatedDistance: sIdx === 0 ? 'Starting Point' : 'Nearby stop',
+          walkingTime: sIdx === 0 ? '0 min' : 'Short transfer',
+          googleMapsQuery: `${p.name}, ${p.address}`,
+        }));
+        return {
+          dayNumber: dIdx + 1,
+          theme: `${destination} Local Exploration (Day ${dIdx + 1})`,
+          stops: dayStops,
+        };
+      });
+
+      return {
+        destination,
+        groupSize,
+        durationDays: duration,
+        detailLevel,
+        transitGuidance: {
+          fromLocation: startLoc,
+          toDestination: destination,
+          distance: computedDistanceKm !== null ? `~${computedDistanceKm} km` : 'Check live Maps route',
+          estimatedDuration: realisticDuration,
+          recommendedMode: realisticMode,
+          stepByStepInstructions: [
+            `1. Depart from ${startLoc} towards ${destination} via ${realisticMode}.`,
+            `2. Begin at ${realPlaces[0]!.name} (${realPlaces[0]!.address}).`,
+            `3. Use Open in Maps on each verified stop for real-time navigation.`,
+          ],
+        },
+        overallSummary: `Google Maps-grounded ${duration}-day plan for ${destination} using verified local venues (AI narrative fallback active due to peak cloud load).`,
+        days,
+        modelUsed: 'google-places-grounded-fallback',
+        groundedPlacesCount: realPlaces.length,
+      };
+    }
+
+    throw err;
   }
 }

@@ -238,7 +238,23 @@ export const matchSoloSpots = onCall(discoveryCallableOptions, async (request) =
   });
 
   // 4. Load Firestore places & score via Gemini Embedding 2 cosine similarity + live hourly capacity + weather rules
-  const candidates = await loadCandidatePlaces(input.neighborhood);
+  let candidates = await loadCandidatePlaces(input.neighborhood);
+  // If no explicit neighborhood filter was passed, respect user's saved preferredNeighborhoods when set
+  if (
+    (!input.neighborhood || input.neighborhood.trim().length === 0) &&
+    Array.isArray(savedPrefs.preferredNeighborhoods) &&
+    savedPrefs.preferredNeighborhoods.length > 0
+  ) {
+    const allowedHoods = savedPrefs.preferredNeighborhoods.map((h) => h.trim().toLowerCase());
+    const filtered = candidates.filter((c) => {
+      const hood = String(c.raw.neighborhood || '').toLowerCase();
+      const addr = String(c.raw.formattedAddress || '').toLowerCase();
+      return allowedHoods.some((a) => hood.includes(a) || addr.includes(a));
+    });
+    if (filtered.length > 0) {
+      candidates = filtered;
+    }
+  }
   const scoredSpots = [];
 
   for (const cand of candidates) {

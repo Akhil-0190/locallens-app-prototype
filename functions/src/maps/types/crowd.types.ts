@@ -191,6 +191,8 @@ export interface CapacityAwareRouteResponse {
   theme: string;
   origin: NormalizedCoordinate;
   destination: NormalizedCoordinate;
+  waypoints?: NormalizedCoordinate[];
+  waypointPlaceIds?: string[];
   totalDistanceMeters: number;
   totalDurationSeconds: number;
   formattedDistance: string;

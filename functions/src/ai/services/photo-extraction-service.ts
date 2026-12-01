@@ -15,7 +15,7 @@
 
 import { GoogleGenAI } from '@google/genai';
 import { getAIConfig } from '../config/env.js';
-import { executeWithRetry } from '../client/gemini-client.js';
+import { executeWithModelFallback } from '../client/gemini-client.js';
 import { cleanJsonResponseText } from '../utils/validator.js';
 import {
   AssetType,
@@ -153,9 +153,9 @@ export async function extractPhotoDetails(
   }
 
   try {
-    const rawAiResponse = await executeWithRetry(
+    const { result: rawAiResponse, modelUsed: activeModelUsed } = await executeWithModelFallback(
       modelId,
-      async (client: GoogleGenAI) => {
+      async (client: GoogleGenAI, activeModelId: string) => {
         const contents: any[] = [];
         const userPrompt = `Analyze this community photo contribution for spot verification and detail extraction.
 Asset Type: ${input.assetType}
@@ -190,7 +190,7 @@ Extract visible OCR text, signboards, menu prices, and visual authenticity indic
         }
 
         const response = await client.models.generateContent({
-          model: modelId,
+          model: activeModelId,
           contents,
           config: {
             systemInstruction: PHOTO_EXTRACTION_SYSTEM_PROMPT,
@@ -201,8 +201,9 @@ Extract visible OCR text, signboards, menu prices, and visual authenticity indic
 
         return response.text || '';
       },
-      config.maxRetries
+      { timeoutMs: 28000, maxRetriesPerModel: 1 }
     );
+    void activeModelUsed;
 
     const cleanedJson = cleanJsonResponseText(rawAiResponse);
     let parsed: any;

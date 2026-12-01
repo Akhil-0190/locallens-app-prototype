@@ -187,10 +187,12 @@ class _GuidanceRequestSheetState extends ConsumerState<GuidanceRequestSheet> {
                   children: [
                     Icon(Icons.check_circle, color: Colors.green.shade700),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Guidance request drafted locally! When booking dispatches open, you can send it directly to this contributor.',
-                        style: TextStyle(fontSize: 13, color: Colors.green),
+                        _confirmedBookingId != null
+                            ? 'Guidance booking confirmed! Reference: $_confirmedBookingId.'
+                            : 'Guidance request saved for ${widget.guideName} in ${widget.neighborhood}.',
+                        style: const TextStyle(fontSize: 13, color: Colors.green),
                       ),
                     ),
                   ],

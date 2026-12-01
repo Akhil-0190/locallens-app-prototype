@@ -242,7 +242,7 @@ class SpotCardTile extends StatelessWidget {
                           Text(
                             spot.isThrottled
                                 ? 'Crowd-Throttled (${spot.currentVisitors}/${spot.hourlyLimit})'
-                                : '${spot.crowdLevel} Crowd (${spot.currentVisitors}/${spot.hourlyLimit} visitors)',
+                                : '${_formatEnumLabel(spot.crowdLevel)} Crowd (${spot.currentVisitors}/${spot.hourlyLimit} visitors)',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -330,16 +330,26 @@ class SpotCardTile extends StatelessWidget {
                   ),
                 ],
 
-                // 5c. Community Dialect Signals (Stage 1 Promise #5)
-                if (spot.dialectPhrases.isNotEmpty) ...[
+                // 5c. Community Dialect Signals (only render phrases that have actual text)
+                if (spot.dialectPhrases.any((d) =>
+                    (d['script'] ?? '').toString().trim().isNotEmpty ||
+                    (d['transliteration'] ?? '').toString().trim().isNotEmpty)) ...[
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 6,
                     runSpacing: 4,
-                    children: spot.dialectPhrases.take(3).map((d) {
-                      final script = (d['script'] ?? '').toString();
-                      final translit = (d['transliteration'] ?? '').toString();
+                    children: spot.dialectPhrases
+                        .where((d) =>
+                            (d['script'] ?? '').toString().trim().isNotEmpty ||
+                            (d['transliteration'] ?? '').toString().trim().isNotEmpty)
+                        .take(3)
+                        .map((d) {
+                      final script = (d['script'] ?? '').toString().trim();
+                      final translit = (d['transliteration'] ?? '').toString().trim();
                       final count = (d['verifiedByCount'] ?? 1).toString();
+                      final phraseText = script.isNotEmpty && translit.isNotEmpty
+                          ? '$script ($translit)'
+                          : (script.isNotEmpty ? script : translit);
                       return Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
@@ -348,7 +358,7 @@ class SpotCardTile extends StatelessWidget {
                           border: Border.all(color: Colors.indigo.shade200),
                         ),
                         child: Text(
-                          'Dialect: $script ($translit) • ${count}x verified',
+                          'Dialect: $phraseText • ${count}x verified',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -429,14 +439,16 @@ class SpotCardTile extends StatelessWidget {
                   ),
                 ],
 
-                // 9. Vibe Tags
+                // 9. Vibe Tags (human-formatted & deduplicated, hiding internal provenance tags)
                 if (spot.vibeTags.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 6,
                     runSpacing: 4,
-                    children: spot.vibeTags.map((vibe) {
-                      final isHighlighted = highlightedVibes.contains(vibe);
+                    children: _cleanVibeTags(spot.vibeTags).map((vibe) {
+                      final isHighlighted = highlightedVibes.any(
+                        (h) => h.toLowerCase() == vibe.toLowerCase(),
+                      );
                       return Chip(
                         label: Text(
                           vibe,
@@ -564,12 +576,53 @@ class SpotCardTile extends StatelessWidget {
     );
   }
 
+  String _formatEnumLabel(String raw) {
+    final cleaned = raw.trim().replaceAll('_', ' ');
+    if (cleaned.isEmpty) return raw;
+    return cleaned
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .map((w) => '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}')
+        .join(' ');
+  }
+
+  List<String> _cleanVibeTags(List<String> rawTags) {
+    const hidden = {
+      'local_gem',
+      'community_recommended',
+      'photo_verified_signage',
+      'culinary_specialty',
+      'resident_voice_attested',
+      'google_maps_grounded',
+      'community_voice_verified',
+    };
+    final seen = <String>{};
+    final out = <String>[];
+    for (final raw in rawTags) {
+      final lower = raw.trim().toLowerCase();
+      if (lower.isEmpty || hidden.contains(lower) || lower.startsWith('provenance:')) {
+        continue;
+      }
+      final formatted = raw.contains('_') ? _formatEnumLabel(raw) : raw.trim();
+      final dedupKey = formatted.toLowerCase();
+      if (seen.add(dedupKey)) {
+        out.add(formatted);
+      }
+    }
+    return out;
+  }
+
   Widget _buildSafetyBadgeChip(String badgeCode) {
-    String label = badgeCode;
-    if (badgeCode == 'CLEAN_KITCHEN_VISIBLE') label = 'Clean Prep Area';
-    if (badgeCode == 'DAYTIME_SAFE') label = 'Safe Access';
-    if (badgeCode == 'FAIR_LOCAL_PRICING') label = 'Fair Local Price';
-    if (badgeCode == 'SOLO_FRIENDLY') label = 'Solo-Traveler Safe';
+    const knownLabels = {
+      'CLEAN_KITCHEN_VISIBLE': 'Clean Prep Area',
+      'CLEAN_PREP': 'Clean Prep',
+      'DRINKING_WATER_SAFE': 'Safe Drinking Water',
+      'LOCALLY_OWNED': 'Locally Owned',
+      'DAYTIME_SAFE': 'Safe Access',
+      'FAIR_LOCAL_PRICING': 'Fair Local Price',
+      'SOLO_FRIENDLY': 'Solo-Traveler Safe',
+    };
+    final label = knownLabels[badgeCode] ?? _formatEnumLabel(badgeCode);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),

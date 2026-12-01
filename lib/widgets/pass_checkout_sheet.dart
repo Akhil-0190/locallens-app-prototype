@@ -46,6 +46,14 @@ class _PassCheckoutSheetState extends ConsumerState<PassCheckoutSheet> {
       _razorpay!.on(Razorpay.EVENT_PAYMENT_ERROR, _onRazorpayError);
       _razorpay!.on(Razorpay.EVENT_EXTERNAL_WALLET, _onExternalWallet);
     } catch (_) {}
+    // Clear stale pending pass order if user switched pass tier or cancelled earlier
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final current = ref.read(monetizationNotifierProvider);
+      if (current.pendingPass != null && current.pendingPass!.tier != widget.tier) {
+        ref.read(monetizationNotifierProvider.notifier).resetPendingPayment();
+      }
+    });
   }
 
   void _onRazorpaySuccess(PaymentSuccessResponse response) {
@@ -61,12 +69,13 @@ class _PassCheckoutSheetState extends ConsumerState<PassCheckoutSheet> {
 
   void _onRazorpayError(PaymentFailureResponse response) {
     if (!mounted) return;
+    ref.read(monetizationNotifierProvider.notifier).resetPendingPayment();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Razorpay pass payment failed: ${response.message ?? 'Error code ${response.code}'}',
+          'Checkout cancelled. You can choose any pass tier and try again.',
         ),
-        backgroundColor: Colors.red.shade700,
+        backgroundColor: Colors.orange.shade800,
       ),
     );
   }
@@ -99,6 +108,16 @@ class _PassCheckoutSheetState extends ConsumerState<PassCheckoutSheet> {
       'order_id': orderId,
       'name': 'LocalLens',
       'description': '${widget.tier.displayName} — ${widget.neighborhood}',
+      'prefill': {
+        'contact': '9999999999',
+        'email': 'traveler@locallens.app',
+      },
+      'method': {
+        'upi': true,
+        'card': true,
+        'netbanking': true,
+        'wallet': true,
+      },
       'theme': {'color': '#0F766E'},
     };
     _razorpay!.open(options);
@@ -142,7 +161,7 @@ class _PassCheckoutSheetState extends ConsumerState<PassCheckoutSheet> {
                 IconButton(
                   icon: const Icon(Icons.close),
                   onPressed: () {
-                    notifier.clearMessages();
+                    notifier.resetPendingPayment();
                     Navigator.of(context).pop();
                   },
                 ),
@@ -287,8 +306,10 @@ class _PassCheckoutSheetState extends ConsumerState<PassCheckoutSheet> {
                 ),
               ),
             ]
-            // Step 2: Pass Initiated (PENDING) -> Confirm Payment
-            else if (uiState.pendingPaymentIntent != null && uiState.pendingPass != null) ...[
+            // Step 2: Pass Initiated (PENDING) for THIS tier -> Confirm Payment
+            else if (uiState.pendingPaymentIntent != null &&
+                uiState.pendingPass != null &&
+                uiState.pendingPass!.tier == widget.tier) ...[
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(

@@ -20,7 +20,7 @@ export interface RateLimitPolicy {
 }
 
 export const ENDPOINT_POLICIES: Record<string, RateLimitPolicy> = {
-  initializeLiveSession: { maxRequests: 5, windowMs: 15 * 60 * 1000 }, // Max 5 token mints per 15 min per user
+  initializeLiveSession: { maxRequests: 15, windowMs: 15 * 60 * 1000 }, // Max 15 token mints per 15 min per user
   askStreetCopilot: { maxRequests: 20, windowMs: 60 * 1000 },           // Max 20 Q&A prompts per min
   translateText: { maxRequests: 30, windowMs: 60 * 1000 },              // Max 30 translations per min
   translateCameraSignage: { maxRequests: 10, windowMs: 60 * 1000 },     // Max 10 OCR requests per min (multimodal)
@@ -266,7 +266,7 @@ export class RateLimiter {
   async assertLiveSessionTokenIssuance(userId: string, now: number = Date.now()): Promise<void> {
     await this.assertRateLimit(userId, 'initializeLiveSession', now);
     const key = this.getBucketKey(userId, 'initializeLiveSession');
-    const cooldown = await this.store.checkLiveTokenCooldown(key, 15 * 1000, now);
+    const cooldown = await this.store.checkLiveTokenCooldown(key, 3 * 1000, now);
     if (!cooldown.allowed) {
       throw new HttpsError(
         'resource-exhausted',

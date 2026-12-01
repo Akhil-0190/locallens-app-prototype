@@ -124,8 +124,165 @@ class StreetAssistanceService {
     }
   }
 
-  /// Returns authentic regional Kannada & English ordering phrases for local stalls.
-  List<OrderingCard> getCulturalOrderingCards() {
+  /// Returns authentic regional ordering phrases matching the requested language code.
+  List<OrderingCard> getCulturalOrderingCards({String targetLanguage = 'kn-IN'}) {
+    final lower = targetLanguage.toLowerCase();
+    if (lower.startsWith('ta')) {
+      return const [
+        OrderingCard(
+          phraseRegional: 'வணக்கம், ஒரு கப் ஃபில்டர் காபி கொடுங்க',
+          phonetic: 'Vanakkam, oru cup filter coffee kodunga',
+          englishMeaning: 'Hello, please give one cup of filter coffee.',
+          category: 'FOOD_ORDER',
+          usageTip: 'Warm, respectful greeting at traditional tiffin counters and tea stalls.',
+        ),
+        OrderingCard(
+          phraseRegional: 'சுடச் சுட மசாலா தோசை இருக்கா?',
+          phonetic: 'Suda suda masala dosai irukkaa?',
+          englishMeaning: 'Do you have hot crisp masala dosa ready?',
+          category: 'FOOD_ORDER',
+          usageTip: 'Ask before ordering to get a freshly made batch off the tawa.',
+        ),
+        OrderingCard(
+          phraseRegional: 'காரம் கொஞ்சம் கம்மியா போடுங்க',
+          phonetic: 'Kaaram konjam kammiyaa podunga',
+          englishMeaning: 'Please make it slightly less spicy.',
+          category: 'DIETARY',
+          usageTip: 'Helpful for mild spice preference with chutneys or street snacks.',
+        ),
+        OrderingCard(
+          phraseRegional: 'இது எவ்வளவு ஆச்சு? UPI இருக்கா?',
+          phonetic: 'Idhu evvalavu aachu? UPI irukkaa?',
+          englishMeaning: 'How much does this cost? Do you accept UPI?',
+          category: 'PRICING',
+          usageTip: 'Polite phrase before paying by UPI QR or cash.',
+        ),
+        OrderingCard(
+          phraseRegional: 'ரொம்ப நல்லா இருக்கு, நன்றி!',
+          phonetic: 'Romba nallaa irukku, nandri!',
+          englishMeaning: 'It is very delicious, thank you!',
+          category: 'GREETING',
+          usageTip: 'Always brings a warm smile from cooks and stall owners.',
+        ),
+      ];
+    }
+    if (lower.startsWith('hi')) {
+      return const [
+        OrderingCard(
+          phraseRegional: 'नमस्ते, एक कप फ़िल्टर कॉफ़ी या चाय देना',
+          phonetic: 'Namaste, ek cup filter coffee ya chai dena',
+          englishMeaning: 'Hello, please give one cup of filter coffee or tea.',
+          category: 'FOOD_ORDER',
+          usageTip: 'Polite phrase widely understood at local tea stalls and cafes.',
+        ),
+        OrderingCard(
+          phraseRegional: 'क्या अभी गरमा-गरम नाश्ता तैयार है?',
+          phonetic: 'Kya abhi garma-garam naashta taiyaar hai?',
+          englishMeaning: 'Is hot fresh breakfast ready right now?',
+          category: 'FOOD_ORDER',
+          usageTip: 'Great for catching the freshest batch at busy counters.',
+        ),
+        OrderingCard(
+          phraseRegional: 'तीखा थोड़ा कम रखना, कृपया',
+          phonetic: 'Teekha thoda kam rakhna, kripya',
+          englishMeaning: 'Please keep the spice a little mild.',
+          category: 'DIETARY',
+          usageTip: 'Clear request when customizing chaat or street snacks.',
+        ),
+        OrderingCard(
+          phraseRegional: 'कितने पैसे हुए? क्या UPI चलेगा?',
+          phonetic: 'Kitne paise hue? Kya UPI chalega?',
+          englishMeaning: 'How much is it? Do you accept UPI?',
+          category: 'PRICING',
+          usageTip: 'Almost all street stalls accept UPI QR codes.',
+        ),
+        OrderingCard(
+          phraseRegional: 'बहुत स्वादिष्ट था, धन्यवाद!',
+          phonetic: 'Bahut swaadisht tha, dhanyavaad!',
+          englishMeaning: 'It was very delicious, thank you!',
+          category: 'GREETING',
+          usageTip: 'Warm compliment to share before leaving.',
+        ),
+      ];
+    }
+    if (lower.startsWith('te')) {
+      return const [
+        OrderingCard(
+          phraseRegional: 'నమస్కారం, ఒక కప్పు ఫిల్టర్ కాఫీ ఇవ్వండి',
+          phonetic: 'Namaskaram, oka kappu filter coffee ivvandi',
+          englishMeaning: 'Hello, please give one cup of filter coffee.',
+          category: 'FOOD_ORDER',
+          usageTip: 'Polite opening at coffee and breakfast counters.',
+        ),
+        OrderingCard(
+          phraseRegional: 'వేడివేడి ఇడ్లీ లేదా దోసె ఉందా?',
+          phonetic: 'Vedi-vedi idli leda dosa undaa?',
+          englishMeaning: 'Do you have hot idli or dosa ready?',
+          category: 'FOOD_ORDER',
+          usageTip: 'Ask to get items fresh off the steamer or griddle.',
+        ),
+        OrderingCard(
+          phraseRegional: 'కారం కొంచెం తక్కువ వేయండి',
+          phonetic: 'Kaaram konchem thakkuva veyandi',
+          englishMeaning: 'Please add a little less spice.',
+          category: 'DIETARY',
+          usageTip: 'Useful when ordering spicy chutneys or podi.',
+        ),
+        OrderingCard(
+          phraseRegional: 'ఎంత అయింది? UPI ఉందా?',
+          phonetic: 'Entha ayindi? UPI undaa?',
+          englishMeaning: 'How much is it? Do you have UPI?',
+          category: 'PRICING',
+          usageTip: 'Standard phrase at the counter before paying.',
+        ),
+        OrderingCard(
+          phraseRegional: 'చాలా రుచిగా ఉంది, ధన్యవాదాలు!',
+          phonetic: 'Chaala ruchigaa undi, dhanyavaadaalu!',
+          englishMeaning: 'It is very tasty, thank you!',
+          category: 'GREETING',
+          usageTip: 'Warm appreciation for the vendor.',
+        ),
+      ];
+    }
+    if (lower.startsWith('mr')) {
+      return const [
+        OrderingCard(
+          phraseRegional: 'नमस्कार, एक कप कॉफी किंवा चहा द्या',
+          phonetic: 'Namaskaar, ek cup coffee kinvaa chahaa dyaa',
+          englishMeaning: 'Hello, please give one cup of coffee or tea.',
+          category: 'FOOD_ORDER',
+          usageTip: 'Polite greeting at local cafes and tea stalls.',
+        ),
+        OrderingCard(
+          phraseRegional: 'गरमागरम नाश्ता तयार आहे का?',
+          phonetic: 'Garmaagaram naashta tayaar aahe kaa?',
+          englishMeaning: 'Is hot fresh breakfast ready?',
+          category: 'FOOD_ORDER',
+          usageTip: 'Ask at morning snack counters for fresh batches.',
+        ),
+        OrderingCard(
+          phraseRegional: 'कृपया तिखट थोडे कमी ठेवा',
+          phonetic: 'Kripayaa tikhat thode kami thevaa',
+          englishMeaning: 'Please keep the spice slightly mild.',
+          category: 'DIETARY',
+          usageTip: 'Clear dietary cue when customizing snacks.',
+        ),
+        OrderingCard(
+          phraseRegional: 'किती पैसे झाले? UPI चालेल का?',
+          phonetic: 'Kiti paise jhaale? UPI chaalel kaa?',
+          englishMeaning: 'How much does it cost? Will UPI work?',
+          category: 'PRICING',
+          usageTip: 'Polite billing question.',
+        ),
+        OrderingCard(
+          phraseRegional: 'खूप छान आणि चविष्ट होते, धन्यवाद!',
+          phonetic: 'Khoop chhaan aani chavishta hote, dhanyavaad!',
+          englishMeaning: 'It was wonderful and delicious, thank you!',
+          category: 'GREETING',
+          usageTip: 'Warm compliment to local stall owners.',
+        ),
+      ];
+    }
     return const [
       OrderingCard(
         phraseRegional: 'ನಮಸ್ಕಾರ, ಒಂದು ಕಪ್ ಫಿಲ್ಟರ್ ಕಾಫಿ ಕೊಡಿ',
@@ -216,15 +373,15 @@ class StreetAssistanceService {
     }
 
     return DynamicOrderingCardsResult(
-      cards: getCulturalOrderingCards(),
+      cards: getCulturalOrderingCards(targetLanguage: targetLanguage),
       targetLanguage: targetLanguage,
       modelUsed: 'offline-phrasebook-fallback',
       isLiveAi: false,
     );
   }
 
-  /// Conversational Q&A backed by Cloud Function `Assistance-askStreetCopilot`.
-  /// Throws an explicit error when unreachable so UI can offer on-device AI or retry.
+  /// Conversational Q&A backed by Cloud Function `Assistance-askStreetCopilot`,
+  /// automatically falling back to On-Device Gemma 4 E2B when cloud AI is busy or offline.
   Future<String> askStreetCopilot(
     String query, {
     String neighborhood = 'Malleshwaram',
@@ -235,28 +392,52 @@ class StreetAssistanceService {
       uid = FirebaseAuth.instance.currentUser?.uid ?? 'guest_traveler';
     } catch (_) {}
 
-    final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
-        .httpsCallable('Assistance-askStreetCopilot');
-    final result = await callable.call<Map<String, dynamic>>({
-      'query': query,
-      'travelerContext': {
-        'currentNeighborhood': neighborhood,
-        'preferredLanguage': preferredLanguage,
-      },
-      'isGuestAccess': true,
-      'userId': uid,
-    });
-    final data = Map<String, dynamic>.from(result.data);
-    if (data['answer'] is String && (data['answer'] as String).isNotEmpty) {
-      return data['answer'] as String;
-    }
-    if (data['data'] is Map) {
-      final subData = Map<String, dynamic>.from(data['data'] as Map);
-      if (subData['answer'] is String && (subData['answer'] as String).isNotEmpty) {
-        return subData['answer'] as String;
+    try {
+      final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('Assistance-askStreetCopilot');
+      final result = await callable.call<Map<String, dynamic>>({
+        'query': query,
+        'travelerContext': {
+          'currentNeighborhood': neighborhood,
+          'preferredLanguage': preferredLanguage,
+        },
+        'isGuestAccess': true,
+        'userId': uid,
+      });
+      final data = Map<String, dynamic>.from(result.data);
+      if (data['answer'] is String && (data['answer'] as String).isNotEmpty) {
+        return data['answer'] as String;
       }
+      if (data['data'] is Map) {
+        final subData = Map<String, dynamic>.from(data['data'] as Map);
+        if (subData['answer'] is String && (subData['answer'] as String).isNotEmpty) {
+          return subData['answer'] as String;
+        }
+      }
+    } catch (_) {
+      // Fall through to On-Device Gemma 4 E2B if installed
     }
-    throw Exception('Street Copilot returned an empty response. Please try again.');
+
+    // Edge Fallback: On-device Gemma 4 E2B LiteRT-LM (works offline & during cloud rate limits)
+    try {
+      final native = NativePlatformService();
+      final support = await native.checkEdgeDeviceSupport();
+      if (support.gemmaModelDownloaded) {
+        final edgeReply = await native.runGemmaMultimodal(
+          prompt:
+              'You are a friendly local cultural walking guide in $neighborhood, Bengaluru. Answer concisely in 2-3 sentences: $query',
+        );
+        if (edgeReply.success && edgeReply.text.trim().isNotEmpty) {
+          return '${edgeReply.text.trim()}\n\n(Answered on-device by Gemma 4 E2B)';
+        }
+      }
+    } catch (_) {
+      // Ignore edge runtime errors and surface clean retry message below
+    }
+
+    throw Exception(
+      'Street Copilot is temporarily busy. Try again in a moment, or download Gemma 4 E2B in Offline Packs for instant on-device answers.',
+    );
   }
 
   /// Real 2-Path Camera Sign & Menu Translation:

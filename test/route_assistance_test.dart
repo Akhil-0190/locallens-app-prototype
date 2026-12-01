@@ -82,8 +82,8 @@ void main() {
         findsOneWidget,
       );
 
-      // 2. Verify GoogleMap widget presence
-      expect(find.byType(GoogleMap), findsOneWidget);
+      // 2. Verify AdaptiveRouteMap widget presence
+      expect(find.byType(AdaptiveRouteMap), findsOneWidget);
 
       // 3. Verify Route Overview Distance and Duration from supplied data
       expect(find.text('1.1 km • 15 mins'), findsOneWidget);
@@ -91,8 +91,8 @@ void main() {
 
       // 4. Verify Ordered Stop Sequence
       expect(find.textContaining('Ordered Stops'), findsOneWidget);
-      expect(find.textContaining('PLACE CTR MALLESHWARAM 01'), findsOneWidget);
-      expect(find.textContaining('PLACE VEENA STORES 02'), findsOneWidget);
+      expect(find.textContaining('Ctr Malleshwaram'), findsOneWidget);
+      expect(find.textContaining('Veena Stores'), findsOneWidget);
 
       // 5. Verify Domain 07 Venue Capacity Warning & Plan-B Action
       expect(find.text('Venue Alert: High Crowd Capacity'), findsOneWidget);
@@ -114,7 +114,7 @@ void main() {
 
       // Verify updated route title and stop
       expect(find.text('Malleshwaram Uncrowded Garden & Coffee Bypass'), findsOneWidget);
-      expect(find.textContaining('PLACE JANATHA DELUXE ALT'), findsOneWidget);
+      expect(find.textContaining('Janatha Deluxe Alt'), findsOneWidget);
       expect(find.text('950 m • 12 mins'), findsOneWidget);
     });
 

@@ -100,8 +100,10 @@ class MonetizationService {
       throw AppFailure.network('Contributor rewards require cloud connectivity.');
     }
     final callable = functions.httpsCallable('Monetization-getContributorRewardSummary');
-    final payload = userId != null ? {'userId': userId} : <String, dynamic>{};
-    payload['isGuestAccess'] = true;
+    final payload = <String, dynamic>{
+      if (userId != null) 'userId': userId,
+      'isGuestAccess': true,
+    };
     try {
       final result = await callable.call<Map<String, dynamic>>(payload);
       final responseMap = Map<String, dynamic>.from(result.data);

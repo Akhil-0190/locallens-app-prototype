@@ -49,7 +49,20 @@ class _PocketGuideScreenState extends ConsumerState<PocketGuideScreen> {
   }
 
   void _refreshSpots() {
+    setState(() {
+      _planBSwaps.clear();
+      _planBReasons.clear();
+    });
     ref.invalidate(verifiedSpotsProvider);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Refreshing live verified spots...'),
+          duration: Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   String _safeText(String input, {int maxLength = 300}) {
@@ -205,17 +218,26 @@ class _PocketGuideScreenState extends ConsumerState<PocketGuideScreen> {
 
   List<SpotCard> _filterSpots(List<SpotCard> spots) {
     return spots.where((spot) {
-      // Neighborhood check
+      // Neighborhood / Search check across neighborhood, address, name, story, and mapsLink
       if (_selectedNeighborhood != 'All') {
         final hood = _selectedNeighborhood.toLowerCase();
-        final matchesHood = spot.mapsLink.toLowerCase().contains(hood) ||
+        final matchesHood = spot.neighborhood.toLowerCase().contains(hood) ||
+            spot.formattedAddress.toLowerCase().contains(hood) ||
+            spot.mapsLink.toLowerCase().contains(hood) ||
             spot.infoParagraph.toLowerCase().contains(hood) ||
             spot.spotName.toLowerCase().contains(hood);
         if (!matchesHood) return false;
       }
       // Vibe check
       if (_selectedVibe != 'All') {
-        if (!spot.vibeTags.any((t) => t.toLowerCase().contains(_selectedVibe.toLowerCase()))) {
+        final target = _selectedVibe.toLowerCase();
+        final normalizedTarget = target.replaceAll(' ', '_');
+        if (!spot.vibeTags.any((t) {
+          final lower = t.toLowerCase();
+          return lower.contains(target) ||
+              lower.contains(normalizedTarget) ||
+              lower.replaceAll('_', ' ').contains(target);
+        })) {
           return false;
         }
       }
@@ -223,14 +245,31 @@ class _PocketGuideScreenState extends ConsumerState<PocketGuideScreen> {
     }).toList();
   }
 
+  void _launchWalkingTourForCurrentSelection(List<SpotCard> allSpots) {
+    final filtered = _filterSpots(allSpots);
+    final chosen = filtered.length >= 2 ? filtered : allSpots;
+    if (chosen.length >= 2) {
+      ref.read(activeRouteProvider.notifier).loadRouteForSpots(
+            chosen,
+            neighborhood: _selectedNeighborhood == 'All' ? null : _selectedNeighborhood,
+            routeTitle: _selectedNeighborhood == 'All'
+                ? 'Local Walking Trail'
+                : '$_selectedNeighborhood Walking Trail',
+          );
+    }
+    context.push('/route');
+  }
+
   @override
   Widget build(BuildContext context) {
     final spotsAsync = ref.watch(verifiedSpotsProvider);
     final groupSize = ref.watch(groupSizeProvider);
 
+    final currentSpots = spotsAsync.valueOrNull ?? const <SpotCard>[];
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Street Pocket Guide'),
+        title: const Text('Pocket Guide'),
         actions: [
           IconButton(
             icon: const Icon(Icons.interpreter_mode),
@@ -239,7 +278,7 @@ class _PocketGuideScreenState extends ConsumerState<PocketGuideScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.alt_route),
-            onPressed: () => context.push('/route'),
+            onPressed: () => _launchWalkingTourForCurrentSelection(currentSpots),
             tooltip: 'Walking Route Tour',
           ),
           IconButton(
@@ -387,10 +426,17 @@ class _PocketGuideScreenState extends ConsumerState<PocketGuideScreen> {
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                       isDense: true,
                     ),
+                    onChanged: (val) {
+                      setState(() {
+                        _selectedNeighborhood =
+                            val.trim().isEmpty ? 'All' : val.trim();
+                      });
+                    },
                     onSubmitted: (val) {
-                      if (val.trim().isNotEmpty) {
-                        setState(() => _selectedNeighborhood = val.trim());
-                      }
+                      setState(() {
+                        _selectedNeighborhood =
+                            val.trim().isEmpty ? 'All' : val.trim();
+                      });
                     },
                   ),
                   const SizedBox(height: 12),
@@ -443,7 +489,7 @@ class _PocketGuideScreenState extends ConsumerState<PocketGuideScreen> {
                       onPressed: () => context.push('/planner'),
                       icon: const Icon(Icons.auto_awesome, size: 18),
                       label: const Text(
-                        '✨ Plan Multi-Day Trip with AI (Solo / Squad)',
+                        'Plan Multi-Day Trip with AI (Solo / Squad)',
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                       ),
                     ),
@@ -457,7 +503,7 @@ class _PocketGuideScreenState extends ConsumerState<PocketGuideScreen> {
                         side: BorderSide(color: Colors.teal.shade700),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
-                      onPressed: () => context.push('/route'),
+                      onPressed: () => _launchWalkingTourForCurrentSelection(currentSpots),
                       icon: const Icon(Icons.navigation, size: 18),
                       label: Text(
                         'Start Walking Tour (${groupSize == 1 ? "Solo" : "$groupSize Travelers"})',
@@ -523,18 +569,31 @@ class _PocketGuideScreenState extends ConsumerState<PocketGuideScreen> {
               final filtered = _filterSpots(spots);
               if (filtered.isEmpty) {
                 return AppEmptyStateWidget(
-                  title: 'No matching spots in $_selectedNeighborhood',
-                  subtitle: 'Try switching to All Neighborhoods or submit a new gem!',
+                  title: 'No resident-seeded spots yet in $_selectedNeighborhood',
+                  subtitle:
+                      'Use our AI Trip Planner for live Google Maps-grounded itineraries in $_selectedNeighborhood, or submit the first local gem!',
                   icon: Icons.place_outlined,
-                  action: OutlinedButton(
-                    onPressed: () {
-                      setState(() {
-                        _selectedNeighborhood = 'All';
-                        _selectedVibe = 'All';
-                        _customLocationController.clear();
-                      });
-                    },
-                    child: const Text('Reset Location & Vibe Filter'),
+                  action: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () => context.push('/planner'),
+                        icon: const Icon(Icons.auto_awesome, size: 16),
+                        label: Text('Plan $_selectedNeighborhood with AI'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () {
+                          setState(() {
+                            _selectedNeighborhood = 'All';
+                            _selectedVibe = 'All';
+                            _customLocationController.clear();
+                          });
+                        },
+                        child: const Text('Show All Spots'),
+                      ),
+                    ],
                   ),
                 );
               }
