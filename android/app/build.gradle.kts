@@ -71,10 +71,21 @@ flutter {
     source = "../.."
 }
 
+configurations.all {
+    resolutionStrategy {
+        // Lock Razorpay transitive LATEST ranges to exact verified v2.0.0 releases
+        force(
+            "com.razorpay:core:1.0.22",
+            "com.razorpay:standard-core:1.7.22",
+        )
+    }
+}
+
 dependencies {
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
     implementation("com.google.mlkit:genai-summarization:1.0.0-beta1")
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
-    implementation("com.google.ai.edge.litertlm:litertlm-android:latest.release")
+    // Pinned to 0.19.1 (verified working in v2.0.0; avoids 0.20.x transitive alpha ai-delivery & WorkManager/Lifecycle 2.10 crash)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }
