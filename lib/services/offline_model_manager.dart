@@ -215,12 +215,8 @@ class OfflineModelManager {
       }
 
       if (support.gemmaModelDownloaded && support.gemmaModelPath != null) {
-        if (!support.gemmaLoaded) {
-          await _platformService.initGemmaE2B(
-            modelPath: support.gemmaModelPath!,
-            useGpu: support.recommendedBackend == 'GPU',
-          );
-        }
+        // Model bundle is already present on disk — keep startup instant and crash-safe;
+        // GemmaEdgeRuntime.generate() lazy-loads the engine on-demand when invoked.
         return;
       }
 
@@ -360,25 +356,13 @@ class OfflineModelManager {
       if (targetFile.existsSync()) targetFile.deleteSync();
       tempFile.renameSync(targetFile.path);
 
-      // 4. Initialize LiteRT-LM runtime immediately (GPU on >=10 GB RAM, CPU on 6-9 GB RAM)
-      yield ModelDownloadProgress(
-        bytesDownloaded: downloadedBytes,
-        totalBytes: downloadedBytes,
-        progressPercent: 1.0,
-        status: ModelDownloadStatus.initializingRuntime,
-      );
-
-      final initRes = await _platformService.initGemmaE2B(
-        modelPath: targetFile.absolute.path,
-        useGpu: support.recommendedBackend == 'GPU',
-      );
-
+      // 4. Mark model ready on disk — engine lazy-initializes safely on CPU/XNNPACK when first queried
       yield ModelDownloadProgress(
         bytesDownloaded: downloadedBytes,
         totalBytes: downloadedBytes,
         progressPercent: 1.0,
         status: ModelDownloadStatus.ready,
-        backendLabel: initRes.loaded ? initRes.backend : support.recommendedBackend,
+        backendLabel: 'CPU',
       );
     } catch (e) {
       yield ModelDownloadProgress(

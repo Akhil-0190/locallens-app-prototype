@@ -974,47 +974,71 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "checkDeviceSupport" -> {
-                    val totalRamMb = GemmaEdgeRuntime.getTotalRamMb(context)
-                    val freeStorageMb = try {
-                        StatFs(context.filesDir.absolutePath).availableBytes / (1024L * 1024L)
-                    } catch (_: Exception) {
-                        0L
-                    }
-                    val gemmaFile = getGemmaModelFile()
-                    val gemmaDownloaded = gemmaFile.exists() && gemmaFile.length() > 0L
-                    val gemmaSupported = totalRamMb >= GemmaEdgeRuntime.MIN_RAM_MB
-                    val recommendedBackend = when {
-                        totalRamMb >= GemmaEdgeRuntime.GPU_RECOMMENDED_RAM_MB -> "GPU"
-                        totalRamMb >= GemmaEdgeRuntime.MIN_RAM_MB -> "CPU"
-                        else -> "UNSUPPORTED"
-                    }
-                    val geminiNanoAvailable = isAICoreInstalled() && Build.VERSION.SDK_INT >= 34
+                    try {
+                        val totalRamMb = GemmaEdgeRuntime.getTotalRamMb(context)
+                        val freeStorageMb = try {
+                            StatFs(context.filesDir.absolutePath).availableBytes / (1024L * 1024L)
+                        } catch (_: Throwable) {
+                            0L
+                        }
+                        val gemmaFile = getGemmaModelFile()
+                        val gemmaDownloaded = gemmaFile.exists() && gemmaFile.length() > 50L * 1024L * 1024L
+                        val gemmaSupported = totalRamMb >= GemmaEdgeRuntime.MIN_RAM_MB
+                        val recommendedBackend = when {
+                            totalRamMb >= GemmaEdgeRuntime.MIN_RAM_MB -> "CPU"
+                            else -> "UNSUPPORTED"
+                        }
+                        val geminiNanoAvailable = isAICoreInstalled() && Build.VERSION.SDK_INT >= 34
 
-                    result.success(
-                        mapOf(
-                            "totalRamMb" to totalRamMb.toInt(),
-                            "freeStorageMb" to freeStorageMb.toInt(),
-                            "gemmaE2bSupported" to gemmaSupported,
-                            "recommendedBackend" to recommendedBackend,
-                            "geminiNanoAvailable" to geminiNanoAvailable,
-                            "gemmaModelDownloaded" to gemmaDownloaded,
-                            "gemmaModelPath" to if (gemmaDownloaded) gemmaFile.absolutePath else null,
-                            "gemmaLoaded" to GemmaEdgeRuntime.isLoaded(),
-                            "activeBackend" to GemmaEdgeRuntime.getActiveBackend()
+                        result.success(
+                            mapOf(
+                                "totalRamMb" to totalRamMb.toInt(),
+                                "freeStorageMb" to freeStorageMb.toInt(),
+                                "gemmaE2bSupported" to gemmaSupported,
+                                "recommendedBackend" to recommendedBackend,
+                                "geminiNanoAvailable" to geminiNanoAvailable,
+                                "gemmaModelDownloaded" to gemmaDownloaded,
+                                "gemmaModelPath" to if (gemmaDownloaded) gemmaFile.absolutePath else null,
+                                "gemmaLoaded" to GemmaEdgeRuntime.isLoaded(),
+                                "activeBackend" to GemmaEdgeRuntime.getActiveBackend()
+                            )
                         )
-                    )
+                    } catch (t: Throwable) {
+                        result.success(
+                            mapOf(
+                                "totalRamMb" to 0,
+                                "freeStorageMb" to 0,
+                                "gemmaE2bSupported" to false,
+                                "recommendedBackend" to "UNSUPPORTED",
+                                "geminiNanoAvailable" to false,
+                                "gemmaModelDownloaded" to false,
+                                "gemmaModelPath" to null,
+                                "gemmaLoaded" to false,
+                                "activeBackend" to "NONE"
+                            )
+                        )
+                    }
                 }
 
                 "initGemmaE2B" -> {
                     val modelPath = call.argument<String>("modelPath")
                         ?: getGemmaModelFile().absolutePath
-                    val useGpu = call.argument<Boolean>("useGpu")
+                    val useGpu = call.argument<Boolean>("useGpu") ?: false
                     CoroutineScope(Dispatchers.IO).launch {
-                        val initRes = GemmaEdgeRuntime.initialize(
-                            context = context,
-                            modelPath = modelPath,
-                            preferGpu = useGpu
-                        )
+                        val initRes = try {
+                            GemmaEdgeRuntime.initialize(
+                                context = context,
+                                modelPath = modelPath,
+                                preferGpu = useGpu
+                            )
+                        } catch (t: Throwable) {
+                            GemmaEdgeRuntime.InitResult(
+                                loaded = false,
+                                backend = "NONE",
+                                loadTimeMs = 0L,
+                                error = "Runtime error: ${t.message}"
+                            )
+                        }
                         launch(Dispatchers.Main) {
                             result.success(
                                 mapOf(
@@ -1035,12 +1059,23 @@ class MainActivity : FlutterActivity() {
                         ?: getGemmaModelFile().let { if (it.exists()) it.absolutePath else null }
 
                     CoroutineScope(Dispatchers.IO).launch {
-                        val genRes = GemmaEdgeRuntime.generate(
-                            context = context,
-                            prompt = prompt,
-                            imagePath = imagePath,
-                            modelPath = modelPath
-                        )
+                        val genRes = try {
+                            GemmaEdgeRuntime.generate(
+                                context = context,
+                                prompt = prompt,
+                                imagePath = imagePath,
+                                modelPath = modelPath
+                            )
+                        } catch (t: Throwable) {
+                            GemmaEdgeRuntime.InferenceResult(
+                                success = false,
+                                text = "",
+                                tokensPerSec = 0.0,
+                                model = "gemma-4-e2b",
+                                backend = "NONE",
+                                error = "Runtime error: ${t.message}"
+                            )
+                        }
                         launch(Dispatchers.Main) {
                             result.success(
                                 mapOf(

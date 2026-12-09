@@ -97,11 +97,12 @@ object GemmaEdgeRuntime {
             closeLocked()
         }
 
-        val useGpuFirst = preferGpu ?: (totalRamMb >= GPU_RECOMMENDED_RAM_MB)
+        // Default to rock-solid multi-threaded XNNPACK CPU backend (prevents native OpenCL/Mali GPU SIGABRT
+        // on MediaTek Dimensity / non-Adreno devices). Only attempt GPU if explicitly requested.
+        val useGpuFirst = preferGpu == true
         val cacheDir = context.cacheDir.absolutePath
         val startMs = System.currentTimeMillis()
 
-        // Try GPU first on flagship 12 GB RAM devices (e.g. Motorola Edge 60 Pro), fallback to CPU if GPU fails
         val attempts: List<Pair<String, Backend>> = if (useGpuFirst) {
             listOf("GPU" to Backend.GPU(), "CPU" to Backend.CPU())
         } else {
@@ -115,7 +116,7 @@ object GemmaEdgeRuntime {
                 val config = EngineConfig(
                     modelPath = modelFile.absolutePath,
                     backend = backend,
-                    visionBackend = backend,
+                    visionBackend = Backend.CPU(),
                     cacheDir = cacheDir
                 )
                 val newEngine = Engine(config)
@@ -133,7 +134,7 @@ object GemmaEdgeRuntime {
                     backend = label,
                     loadTimeMs = elapsed
                 )
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 lastError = "${label} init failed: ${e.message}"
                 Log.w(TAG, lastError, e)
             }
@@ -234,7 +235,7 @@ object GemmaEdgeRuntime {
                 backend = activeBackendName,
                 error = if (text.isEmpty()) "Gemma 4 E2B returned an empty response." else null
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Gemma 4 E2B inference error: ${e.message}", e)
             InferenceResult(
                 success = false,
